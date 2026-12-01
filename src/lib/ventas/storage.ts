@@ -44,6 +44,10 @@ export type PagoDetalleInput = {
   titular?: string | null;
   observacion?: string | null;
   fecha_acreditacion?: string | null;
+  /** N° de cheque. Solo cuando metodo_pago = 'cheque'. */
+  cheque_numero?: string | null;
+  /** Fecha impresa en el cheque (YYYY-MM-DD). En diferidos != fecha_acreditacion. */
+  cheque_fecha?: string | null;
 };
 
 /**
