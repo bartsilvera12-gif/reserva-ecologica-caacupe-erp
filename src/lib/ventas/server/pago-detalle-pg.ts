@@ -14,7 +14,7 @@ function pool() {
   return p;
 }
 
-export type MetodoPagoDetalle = "efectivo" | "transferencia" | "tarjeta" | "qr" | "billetera" | "otro";
+export type MetodoPagoDetalle = "efectivo" | "transferencia" | "tarjeta" | "cheque" | "qr" | "billetera" | "otro";
 
 export interface PagoDetalleInput {
   metodo_pago: MetodoPagoDetalle;
@@ -27,6 +27,10 @@ export interface PagoDetalleInput {
   observacion: string | null;
   /** Cuenta (banco / caja chica) donde se acredita el cobro. */
   cuenta_id?: string | null;
+  /** N° de cheque. Solo cuando metodo_pago = 'cheque'. */
+  cheque_numero?: string | null;
+  /** Fecha impresa en el cheque (YYYY-MM-DD). En diferidos != fecha_acreditacion. */
+  cheque_fecha?: string | null;
 }
 
 export type TipoEntidad = "caja" | "banco" | "tarjeta" | "billetera" | "otro";
@@ -134,16 +138,19 @@ export async function insertVentaPagoDetalle(
   const { rows } = await pool().query<{ id: string }>(
     `INSERT INTO ${t} (
         empresa_id, venta_id, metodo_pago, entidad_bancaria_id, entidad_nombre_snapshot,
-        monto, referencia, titular, fecha_acreditacion, observacion, cuenta_id
+        monto, referencia, titular, fecha_acreditacion, observacion, cuenta_id,
+        cheque_numero, cheque_fecha
      ) VALUES (
         $1::uuid, $2::uuid, $3, $4::uuid, $5,
-        $6::numeric, $7, $8, $9::date, $10, $11::uuid
+        $6::numeric, $7, $8, $9::date, $10, $11::uuid,
+        $12, $13::date
      ) RETURNING id`,
     [
       empresaId, ventaId, d.metodo_pago,
       d.entidad_bancaria_id, d.entidad_nombre_snapshot,
       d.monto, d.referencia, d.titular, d.fecha_acreditacion, d.observacion,
       d.cuenta_id || null,
+      d.cheque_numero ?? null, d.cheque_fecha ?? null,
     ]
   );
   return rows[0]?.id ?? null;

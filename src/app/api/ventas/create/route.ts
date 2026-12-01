@@ -148,8 +148,10 @@ export async function POST(request: NextRequest) {
       tipoVenta === "CREDITO" && o.plazo_dias != null && String(o.plazo_dias).trim() !== ""
         ? parseInt(String(o.plazo_dias), 10)
         : null;
-    const metodoPago: "efectivo" | "tarjeta" | "transferencia" =
-      o.metodo_pago === "tarjeta" || o.metodo_pago === "transferencia" ? o.metodo_pago : "efectivo";
+    const metodoPago: "efectivo" | "tarjeta" | "transferencia" | "cheque" =
+      o.metodo_pago === "tarjeta" || o.metodo_pago === "transferencia" || o.metodo_pago === "cheque"
+        ? o.metodo_pago
+        : "efectivo";
     const clienteRaw = o.cliente_id;
     const clienteId =
       clienteRaw === null || clienteRaw === undefined || clienteRaw === ""
@@ -348,8 +350,16 @@ export async function POST(request: NextRequest) {
         const v = pd?.fecha_acreditacion;
         return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
       })();
+      // Datos del cheque: solo se persisten cuando el metodo es 'cheque', asi
+      // un cambio de metodo en el form no deja numero/fecha colgados.
+      const chequeFecha = (() => {
+        const v = pd?.cheque_fecha;
+        return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+      })();
       await insertVentaPagoDetalle(schema, auth.empresa_id, ventaId, {
         metodo_pago: metodoPago,
+        cheque_numero: metodoPago === "cheque" ? str(pd?.cheque_numero, 50) : null,
+        cheque_fecha: metodoPago === "cheque" ? chequeFecha : null,
         entidad_bancaria_id: pd?.entidad_bancaria_id ? String(pd.entidad_bancaria_id) : null,
         entidad_nombre_snapshot: str(pd?.entidad_nombre_snapshot),
         monto: totalDeclarado,

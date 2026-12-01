@@ -132,6 +132,7 @@ function metodoPagoLabel(m: string | null | undefined): string {
   if (m === "tarjeta") return "Tarjeta";
   if (m === "transferencia") return "Transferencia";
   if (m === "efectivo") return "Efectivo";
+  if (m === "cheque") return "Cheque";
   return "—";
 }
 

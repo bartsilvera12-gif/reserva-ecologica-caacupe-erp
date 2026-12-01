@@ -1,7 +1,7 @@
 export type TipoIvaVenta = "EXENTA" | "5%" | "10%";
 export type TipoVenta   = "CONTADO" | "CREDITO";
 export type MonedaVenta = "GS" | "USD";
-export type MetodoPago  = "efectivo" | "tarjeta" | "transferencia";
+export type MetodoPago  = "efectivo" | "tarjeta" | "transferencia" | "cheque";
 export type EstadoVenta = "pendiente" | "completada" | "anulada";
 /** Nivel de precio elegido para la línea de venta.
  *  'costo' se conserva SOLO como histórico (ventas viejas); ya no se ofrece en la UI. */

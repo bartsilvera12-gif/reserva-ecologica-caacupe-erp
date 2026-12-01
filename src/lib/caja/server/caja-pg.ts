@@ -50,6 +50,7 @@ export type Arqueo = {
   cantidad_ventas: number;
   ventas_efectivo: number;
   ventas_tarjeta: number;
+  ventas_cheque: number;
   ventas_transferencia: number;
   ventas_credito: number;
   ventas_total: number;
@@ -103,6 +104,7 @@ export async function calcularArqueoCaja(
        COALESCE(SUM(total) FILTER (WHERE tipo_venta='CONTADO' AND metodo_pago='efectivo'),0) ventas_efectivo,
        COALESCE(SUM(total) FILTER (WHERE tipo_venta='CONTADO' AND metodo_pago='tarjeta'),0) ventas_tarjeta,
        COALESCE(SUM(total) FILTER (WHERE tipo_venta='CONTADO' AND metodo_pago='transferencia'),0) ventas_transferencia,
+       COALESCE(SUM(total) FILTER (WHERE tipo_venta='CONTADO' AND metodo_pago='cheque'),0) ventas_cheque,
        COALESCE(SUM(total) FILTER (WHERE tipo_venta='CREDITO'),0) ventas_credito,
        COALESCE(SUM(total),0) ventas_total
      FROM ${tV}
@@ -144,6 +146,7 @@ export async function calcularArqueoCaja(
     cantidad_ventas: num(v[0].cantidad),
     ventas_efectivo: num(v[0].ventas_efectivo),
     ventas_tarjeta: num(v[0].ventas_tarjeta),
+    ventas_cheque: num(v[0].ventas_cheque),
     ventas_transferencia: num(v[0].ventas_transferencia),
     ventas_credito: num(v[0].ventas_credito),
     ventas_total: num(v[0].ventas_total),

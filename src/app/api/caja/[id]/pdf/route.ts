@@ -123,6 +123,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           <tr><td>Efectivo</td><td class="r">${gs(a.ventas_efectivo)}</td></tr>
           <tr><td>Tarjeta</td><td class="r">${gs(a.ventas_tarjeta)}</td></tr>
           <tr><td>Transferencia</td><td class="r">${gs(a.ventas_transferencia)}</td></tr>
+          <tr><td>Cheque</td><td class="r">${gs(a.ventas_cheque)}</td></tr>
           <tr><td>A crédito</td><td class="r">${gs(a.ventas_credito)}</td></tr>
           <tr class="tot"><td>Total vendido</td><td class="r">${gs(a.ventas_total)}</td></tr>
         </tbody>

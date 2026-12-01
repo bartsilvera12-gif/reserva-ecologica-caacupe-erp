@@ -571,6 +571,7 @@ export default function VentasPage() {
                         {v.metodo_pago === "tarjeta" ? "Tarjeta"
                           : v.metodo_pago === "transferencia" ? "Transfer."
                           : v.metodo_pago === "efectivo" ? "Efectivo"
+                          : v.metodo_pago === "cheque" ? "Cheque"
                           : "—"}
                       </td>
                       <td className="py-4 pr-4 text-gray-500 text-xs tabular-nums align-middle">

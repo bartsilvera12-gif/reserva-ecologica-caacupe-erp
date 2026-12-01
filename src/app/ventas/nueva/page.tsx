@@ -178,6 +178,9 @@ export default function NuevaVentaPage() {
   const [pagoReferencia, setPagoReferencia] = useState("");
   const [pagoTitular, setPagoTitular] = useState("");
   const [pagoObservacion] = useState("");
+  // Cheque: numero y fecha impresa en el documento (en diferidos != acreditacion).
+  const [chequeNumero, setChequeNumero] = useState("");
+  const [chequeFecha, setChequeFecha] = useState("");
   // Modal de cobro (transferencia / tarjeta) + buscador de entidad.
   const [cobroModalOpen, setCobroModalOpen] = useState(false);
   const [entidadQuery, setEntidadQuery] = useState("");
@@ -522,9 +525,14 @@ export default function NuevaVentaPage() {
     setErrorLinea(null);
   }
 
-  /** Selecciona método de cobro. Efectivo no pide datos; transferencia/tarjeta abren modal. */
+  /** Selecciona método de cobro. Efectivo no pide datos; el resto abre modal. */
   function handleSelectMetodo(m: MetodoPago) {
     setMetodoPago(m);
+    // Los datos del cheque solo viven mientras el metodo sea cheque.
+    if (m !== "cheque") {
+      setChequeNumero("");
+      setChequeFecha("");
+    }
     if (m === "efectivo") {
       setCobroModalOpen(false);
       // "Caja efectivo" por defecto si existe una entidad tipo caja.
@@ -704,8 +712,10 @@ export default function NuevaVentaPage() {
           entidad_bancaria_id: pagoEntidadId || null,
           entidad_nombre_snapshot: entidades.find((e) => e.id === pagoEntidadId)?.nombre ?? null,
           referencia: pagoReferencia.trim() || null,
-          titular: metodoPago === "transferencia" ? pagoTitular.trim() || null : null,
+          titular: metodoPago === "transferencia" || metodoPago === "cheque" ? pagoTitular.trim() || null : null,
           observacion: pagoObservacion.trim() || null,
+          cheque_numero: metodoPago === "cheque" ? chequeNumero.trim() || null : null,
+          cheque_fecha: metodoPago === "cheque" ? chequeFecha || null : null,
         },
         { permitirSinStock, pedidoId, cajaId: cajaVentaId }
       );
@@ -1093,11 +1103,12 @@ export default function NuevaVentaPage() {
                   {tipoVenta === "CONTADO" && (
                     <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2.5">
                       <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Cobro</p>
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5">
                         {([
                           { v: "efectivo", label: "Efectivo" },
                           { v: "transferencia", label: "Transferencia" },
                           { v: "tarjeta", label: "Tarjeta/Débito" },
+                          { v: "cheque", label: "Cheque" },
                         ] as { v: MetodoPago; label: string }[]).map((m) => (
                           <button
                             key={m.v}
@@ -1135,12 +1146,14 @@ export default function NuevaVentaPage() {
                         </div>
                       )}
 
-                      {/* Transferencia / Tarjeta: resumen compacto + editar */}
-                      {(metodoPago === "transferencia" || metodoPago === "tarjeta") && (
+                      {/* Transferencia / Tarjeta / Cheque: resumen compacto + editar */}
+                      {(metodoPago === "transferencia" || metodoPago === "tarjeta" || metodoPago === "cheque") && (
                         <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs space-y-1">
                           <div className="flex items-center justify-between">
                             <span className="font-medium text-slate-700">
-                              {metodoPago === "transferencia" ? "Transferencia" : "Tarjeta / Débito"}
+                              {metodoPago === "transferencia" ? "Transferencia"
+                                : metodoPago === "cheque" ? "Cheque"
+                                : "Tarjeta / Débito"}
                             </span>
                             <button type="button" onClick={() => { setEntidadQuery(""); setCobroModalOpen(true); }} className="text-sky-600 font-medium hover:underline">
                               Editar
@@ -1152,6 +1165,12 @@ export default function NuevaVentaPage() {
                           {pagoReferencia.trim() && <p className="text-slate-500">Comprobante: <span className="text-slate-700">{pagoReferencia}</span></p>}
                           {metodoPago === "transferencia" && pagoTitular.trim() && (
                             <p className="text-slate-500">Titular: <span className="text-slate-700">{pagoTitular}</span></p>
+                          )}
+                          {metodoPago === "cheque" && (
+                            <>
+                              <p className="text-slate-500">N° cheque: <span className="text-slate-700">{chequeNumero.trim() || "— sin especificar —"}</span></p>
+                              <p className="text-slate-500">Fecha cheque: <span className="text-slate-700">{chequeFecha || "— sin especificar —"}</span></p>
+                            </>
                           )}
                         </div>
                       )}
@@ -1205,13 +1224,15 @@ export default function NuevaVentaPage() {
         tipoPrecioDefault={clienteSel?.nivel_precio ?? "minorista"}
       />
 
-      {/* Modal de cobro (transferencia / tarjeta-débito) */}
-      {cobroModalOpen && (metodoPago === "transferencia" || metodoPago === "tarjeta") && (
+      {/* Modal de cobro (transferencia / tarjeta-débito / cheque) */}
+      {cobroModalOpen && (metodoPago === "transferencia" || metodoPago === "tarjeta" || metodoPago === "cheque") && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setCobroModalOpen(false)}>
           <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl space-y-3" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-800">
-                {metodoPago === "transferencia" ? "Datos de transferencia" : "Datos de tarjeta / débito"}
+                {metodoPago === "transferencia" ? "Datos de transferencia"
+                  : metodoPago === "cheque" ? "Datos del cheque"
+                  : "Datos de tarjeta / débito"}
               </h3>
               <button type="button" onClick={() => setCobroModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-lg leading-none">✕</button>
             </div>
@@ -1237,7 +1258,9 @@ export default function NuevaVentaPage() {
             {metodoPago !== "transferencia" && (
             <div>
               <label className="block text-xs text-gray-600 mb-1">
-                {metodoPago === "tarjeta" ? "Entidad / banco / POS" : "Entidad / banco"}
+                {metodoPago === "tarjeta" ? "Entidad / banco / POS"
+                  : metodoPago === "cheque" ? "Banco emisor del cheque"
+                  : "Entidad / banco"}
               </label>
               <input
                 type="text"
@@ -1275,9 +1298,42 @@ export default function NuevaVentaPage() {
               </div>
             )}
 
+            {metodoPago === "cheque" && (
+              <>
+                <div>
+                  <label className="block text-xs text-gray-600 mb-1">N° de cheque</label>
+                  <input
+                    type="text"
+                    value={chequeNumero}
+                    onChange={(e) => setChequeNumero(e.target.value)}
+                    placeholder="Número impreso en el cheque"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-600 mb-1">Fecha del cheque</label>
+                  <input
+                    type="date"
+                    value={chequeFecha}
+                    onChange={(e) => setChequeFecha(e.target.value)}
+                    className={inputClass}
+                  />
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Es la fecha impresa en el cheque. Si es diferido, poné la fecha a partir de la cual se puede cobrar.
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-600 mb-1">Titular del cheque (opcional)</label>
+                  <input type="text" value={pagoTitular} onChange={(e) => setPagoTitular(e.target.value)} placeholder="A nombre de quién está librado" className={inputClass} />
+                </div>
+              </>
+            )}
+
             <div>
-              <label className="block text-xs text-gray-600 mb-1">N° de comprobante / referencia</label>
-              <input type="text" value={pagoReferencia} onChange={(e) => setPagoReferencia(e.target.value)} placeholder="Comprobante / transacción" className={inputClass} />
+              <label className="block text-xs text-gray-600 mb-1">
+                {metodoPago === "cheque" ? "Referencia / observación (opcional)" : "N° de comprobante / referencia"}
+              </label>
+              <input type="text" value={pagoReferencia} onChange={(e) => setPagoReferencia(e.target.value)} placeholder={metodoPago === "cheque" ? "Dato adicional" : "Comprobante / transacción"} className={inputClass} />
             </div>
 
             <button type="button" onClick={() => setCobroModalOpen(false)} className="w-full rounded-lg bg-[#0EA5E9] py-2 text-sm font-medium text-white hover:bg-[#0284C7]">

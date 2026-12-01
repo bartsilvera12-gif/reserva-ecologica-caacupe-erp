@@ -14,7 +14,7 @@ import ArqueoDenominaciones, {
 } from "@/components/caja/ArqueoDenominaciones";
 
 type Arqueo = {
-  monto_apertura: number; cantidad_ventas: number; ventas_efectivo: number; ventas_tarjeta: number;
+  monto_apertura: number; cantidad_ventas: number; ventas_efectivo: number; ventas_tarjeta: number; ventas_cheque: number;
   ventas_transferencia: number; ventas_credito: number; ventas_total: number;
   cobros_efectivo: number; cobros_total: number; ingresos_efectivo: number; egresos_efectivo: number;
   retiros_efectivo: number; ajustes_efectivo: number; efectivo_esperado: number;
@@ -262,6 +262,7 @@ function CajaCard({ cr, onMovimiento, onEnCierre, onCerrar }: {
         <Metric label="Efectivo" value={fmtGs(a.ventas_efectivo)} icon={<ArrowDownRight className="h-3.5 w-3.5 text-emerald-600" />} highlight="emerald" />
         <Metric label="Transfer" value={fmtGs(a.ventas_transferencia)} icon={<ArrowDownRight className="h-3.5 w-3.5 text-sky-600" />} />
         <Metric label="Tarjeta" value={fmtGs(a.ventas_tarjeta)} icon={<ArrowDownRight className="h-3.5 w-3.5 text-violet-600" />} />
+        <Metric label="Cheque" value={fmtGs(a.ventas_cheque)} icon={<ArrowDownRight className="h-3.5 w-3.5 text-amber-600" />} />
         <Metric label="Esperado efectivo" value={fmtGs(a.efectivo_esperado)} icon={<Wallet className="h-3.5 w-3.5" style={{ color: TEAL }} />} highlight="turquesa" />
       </div>
 

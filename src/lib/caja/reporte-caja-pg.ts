@@ -30,7 +30,7 @@ export type CierreCajaRow = {
   abierta_por_nombre: string | null; cerrada_por_nombre: string | null;
   monto_apertura: number;
   cantidad_ventas: number; total_vendido: number;
-  total_efectivo: number; total_tarjeta: number; total_transferencia: number;
+  total_efectivo: number; total_tarjeta: number; total_transferencia: number; total_cheque: number;
   ingresos_efectivo: number; egresos_efectivo: number; retiros_efectivo: number; ajustes_efectivo: number;
   efectivo_esperado: number;
   efectivo_contado: number | null;
@@ -42,7 +42,7 @@ export type CierreCajaRow = {
 
 export type CierresCajaTotales = {
   cantidad_cajas: number; cajas_abiertas: number; cajas_cerradas: number;
-  total_vendido: number; total_efectivo: number; total_tarjeta: number; total_transferencia: number;
+  total_vendido: number; total_efectivo: number; total_tarjeta: number; total_transferencia: number; total_cheque: number;
   total_diferencia: number; faltantes: number; sobrantes: number; cajas_con_diferencia: number;
 };
 
@@ -56,7 +56,7 @@ export type CierresCajaReporte = {
 function totalesVacios(): CierresCajaTotales {
   return {
     cantidad_cajas: 0, cajas_abiertas: 0, cajas_cerradas: 0,
-    total_vendido: 0, total_efectivo: 0, total_tarjeta: 0, total_transferencia: 0,
+    total_vendido: 0, total_efectivo: 0, total_tarjeta: 0, total_transferencia: 0, total_cheque: 0,
     total_diferencia: 0, faltantes: 0, sobrantes: 0, cajas_con_diferencia: 0,
   };
 }
@@ -99,7 +99,8 @@ export async function getReporteCierresCaja(
         COALESCE(SUM(v.total) FILTER (WHERE v.estado='completada'),0) AS total_vendido,
         COALESCE(SUM(v.total) FILTER (WHERE v.estado='completada' AND v.metodo_pago='efectivo'),0) AS efectivo,
         COALESCE(SUM(v.total) FILTER (WHERE v.estado='completada' AND v.metodo_pago='tarjeta'),0) AS tarjeta,
-        COALESCE(SUM(v.total) FILTER (WHERE v.estado='completada' AND v.metodo_pago='transferencia'),0) AS transferencia
+        COALESCE(SUM(v.total) FILTER (WHERE v.estado='completada' AND v.metodo_pago='transferencia'),0) AS transferencia,
+        COALESCE(SUM(v.total) FILTER (WHERE v.estado='completada' AND v.metodo_pago='cheque'),0) AS cheque
       FROM ${tC} c
       LEFT JOIN ${tV} v
         ON v.empresa_id=c.empresa_id AND v.sucursal_id=c.sucursal_id
@@ -110,11 +111,11 @@ export async function getReporteCierresCaja(
       GROUP BY c.id`,
     [cajaIds]
   );
-  const vAgg = new Map<string, { cantidad: number; total: number; efectivo: number; tarjeta: number; transferencia: number }>();
+  const vAgg = new Map<string, { cantidad: number; total: number; efectivo: number; tarjeta: number; transferencia: number; cheque: number }>();
   for (const r of vQ.rows as Record<string, unknown>[]) {
     vAgg.set(String(r.caja_id), {
       cantidad: num(r.cantidad), total: num(r.total_vendido),
-      efectivo: num(r.efectivo), tarjeta: num(r.tarjeta), transferencia: num(r.transferencia),
+      efectivo: num(r.efectivo), tarjeta: num(r.tarjeta), transferencia: num(r.transferencia), cheque: num(r.cheque),
     });
   }
 
@@ -137,7 +138,7 @@ export async function getReporteCierresCaja(
   const cajas: CierreCajaRow[] = cajasQ.rows.map((c) => {
     const id = String(c.id);
     const estado = String(c.estado);
-    const v = vAgg.get(id) ?? { cantidad: 0, total: 0, efectivo: 0, tarjeta: 0, transferencia: 0 };
+    const v = vAgg.get(id) ?? { cantidad: 0, total: 0, efectivo: 0, tarjeta: 0, transferencia: 0, cheque: 0 };
     const m = mAgg.get(id) ?? { ingresos: 0, egresos: 0, retiros: 0, ajustes: 0 };
     const montoApertura = num(c.monto_apertura);
     const esperadoLive = montoApertura + v.efectivo + m.ingresos + m.ajustes - m.egresos - m.retiros;
@@ -153,7 +154,7 @@ export async function getReporteCierresCaja(
       cerrada_por_nombre: (c.cerrada_por_nombre as string | null) ?? null,
       monto_apertura: montoApertura,
       cantidad_ventas: v.cantidad, total_vendido: v.total,
-      total_efectivo: v.efectivo, total_tarjeta: v.tarjeta, total_transferencia: v.transferencia,
+      total_efectivo: v.efectivo, total_tarjeta: v.tarjeta, total_transferencia: v.transferencia, total_cheque: v.cheque,
       ingresos_efectivo: m.ingresos, egresos_efectivo: m.egresos, retiros_efectivo: m.retiros, ajustes_efectivo: m.ajustes,
       efectivo_esperado: esperado,
       efectivo_contado: c.efectivo_contado == null ? null : num(c.efectivo_contado),
@@ -173,6 +174,7 @@ export async function getReporteCierresCaja(
     totales.total_efectivo += f.total_efectivo;
     totales.total_tarjeta += f.total_tarjeta;
     totales.total_transferencia += f.total_transferencia;
+    totales.total_cheque += f.total_cheque;
     if (f.diferencia != null && f.diferencia !== 0) {
       totales.cajas_con_diferencia++;
       totales.total_diferencia += f.diferencia;
