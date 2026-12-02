@@ -377,7 +377,7 @@ export default function CuentasSaldosPage() {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="rp-caja-destino" className={labelCls}>Caja del Market destino</label>
+                  <label htmlFor="rp-caja-destino" className={labelCls}>Caja destino (Market)</label>
                   <select id="rp-caja-destino" value={rpCaja} onChange={(e) => setRpCaja(e.target.value)} className={inputCls}>
                     <option value="">Elegí la caja abierta…</option>
                     {cajasAbiertas.map((c) => (
