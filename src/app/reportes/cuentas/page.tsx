@@ -47,6 +47,7 @@ const ORIGEN_LABEL: Record<string, string> = {
   gasto: "Gasto",
   transferencia: "Transferencia entre cuentas",
   retiro_caja: "Traslado desde caja del Market",
+  reposicion_caja: "Reposición a caja del Market",
   cheque: "Cheque confirmado",
 };
 
@@ -106,6 +107,11 @@ export default function CuentasSaldosPage() {
   const [rtCuenta, setRtCuenta] = useState("");
   const [rtMonto, setRtMonto] = useState("");
   const [rtConcepto, setRtConcepto] = useState("");
+  // Reposición a la caja del Market desde caja chica
+  const [rpCaja, setRpCaja] = useState("");
+  const [rpCuenta, setRpCuenta] = useState("");
+  const [rpMonto, setRpMonto] = useState("");
+  const [rpConcepto, setRpConcepto] = useState("");
   const [busy, setBusy] = useState(false);
 
   // Cheques
@@ -354,6 +360,52 @@ export default function CuentasSaldosPage() {
                 className="rounded-lg bg-[#4FAEB2] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3F8E91] disabled:opacity-50"
               >
                 Registrar retiro
+              </button>
+            </section>
+
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">Reposición de efectivo a la caja del Market</h2>
+              <p className="text-xs text-slate-500">
+                Pasa efectivo de la caja chica a la caja abierta del Market (ej. sencillo): se descuenta de la cuenta y se suma a la caja. Si el Market ya cargó ese ingreso a mano (mismo monto, hoy), se vincula y no se suma dos veces.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className={labelCls}>Cuenta origen</label>
+                  <select value={rpCuenta} onChange={(e) => setRpCuenta(e.target.value)} className={inputCls}>
+                    <option value="">Elegí la cuenta…</option>
+                    {activas.filter((c) => c.tipo === "caja_chica").map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Caja del Market destino</label>
+                  <select value={rpCaja} onChange={(e) => setRpCaja(e.target.value)} className={inputCls}>
+                    <option value="">Elegí la caja abierta…</option>
+                    {cajasAbiertas.map((c) => (
+                      <option key={c.id} value={c.id}>Caja {c.numero_caja}{c.sucursal_nombre ? ` · ${c.sucursal_nombre}` : ""} ({gs(c.efectivo)})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Monto a reponer (Gs.)</label>
+                  <input type="number" min={0} value={rpMonto} onChange={(e) => setRpMonto(e.target.value)} placeholder="0" className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Concepto</label>
+                  <input value={rpConcepto} onChange={(e) => setRpConcepto(e.target.value)} placeholder="Ej: sencillo" className={inputCls} />
+                </div>
+              </div>
+              <button
+                disabled={busy || !rpCaja || !rpCuenta || !(Number(rpMonto) > 0)}
+                onClick={() =>
+                  accion(
+                    { tipo: "reposicion_caja", caja_id: rpCaja, cuenta_id: rpCuenta, monto: Number(rpMonto), concepto: rpConcepto },
+                    "Reposición registrada: se descontó de la caja chica y quedó reflejada en la caja del Market (sin duplicar).",
+                    () => { setRpMonto(""); setRpConcepto(""); }
+                  )
+                }
+                className="rounded-lg bg-[#4FAEB2] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3F8E91] disabled:opacity-50"
+              >
+                Registrar reposición
               </button>
             </section>
           </div>

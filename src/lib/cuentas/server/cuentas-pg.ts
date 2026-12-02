@@ -376,6 +376,91 @@ export async function retirarDeCajaACuenta(p: {
   }
 }
 
+/**
+ * Reposición de efectivo desde una cuenta (caja chica) hacia la caja abierta del Market:
+ * egreso en la cuenta + ingreso en Caja. Si el Market ya cargó a mano ese ingreso (mismo monto, misma caja,
+ * mismo día, sin vincular), NO se suma de nuevo: solo se registra el egreso en la cuenta y se vincula.
+ * El total general no cambia.
+ */
+export async function reponerCajaDesdeCuenta(p: {
+  schemaRaw: string;
+  empresaId: string;
+  cajaId: string;
+  cuentaId: string;
+  monto: number;
+  concepto: string | null;
+  vincularMovimientoId?: string | null;
+  usuarioId: string | null;
+  usuarioNombre: string | null;
+}): Promise<{ vinculado: boolean; movimiento_caja_id: string }> {
+  const schema = assertAllowedChatDataSchema(p.schemaRaw);
+  const tCaja = quoteSchemaTable(schema, "cajas");
+  const tCM = quoteSchemaTable(schema, "caja_movimientos");
+  const tC = quoteSchemaTable(schema, "cuentas_financieras");
+  const tM = quoteSchemaTable(schema, "cuentas_movimientos");
+  const monto = num(p.monto);
+  if (!(monto > 0)) throw new CuentasError(400, "El monto debe ser mayor a 0.");
+
+  const { rows: cj } = await pool().query(
+    `SELECT sucursal_id, numero_caja, estado FROM ${tCaja} WHERE id=$1::uuid AND empresa_id=$2::uuid`,
+    [p.cajaId, p.empresaId]
+  );
+  if (!cj[0]) throw new CuentasError(404, "Caja no encontrada.");
+  if (cj[0].estado !== "abierta") throw new CuentasError(409, "La caja no está abierta.");
+  const { rows: cu } = await pool().query(
+    `SELECT nombre, activo, (fecha_inicio::timestamp AT TIME ZONE '${TZ}') <= now() AS dentro
+       FROM ${tC} WHERE id=$1::uuid AND empresa_id=$2::uuid`,
+    [p.cuentaId, p.empresaId]
+  );
+  if (!cu[0] || !cu[0].activo) throw new CuentasError(400, "La cuenta de origen no existe o está inactiva.");
+  const sucursalId = String(cj[0].sucursal_id);
+
+  // ¿Ya hay un ingreso manual en la caja para este traslado?
+  const candSql = `SELECT m.id, m.fecha FROM ${tCM} m
+      WHERE m.empresa_id=$1::uuid AND m.caja_id=$2::uuid AND m.tipo='ingreso' AND m.origen='manual'
+        AND m.monto=$3::numeric AND (m.fecha AT TIME ZONE '${TZ}')::date = (now() AT TIME ZONE '${TZ}')::date
+        AND NOT EXISTS (SELECT 1 FROM ${tM} x WHERE x.empresa_id=m.empresa_id AND x.origen='reposicion_caja'
+                         AND x.origen_id=m.id::text AND x.anulado=false)
+        ${p.vincularMovimientoId ? "AND m.id=$4::uuid" : ""}
+      ORDER BY m.fecha DESC LIMIT 1`;
+  const { rows: cand } = await pool().query(
+    candSql,
+    p.vincularMovimientoId ? [p.empresaId, p.cajaId, monto, p.vincularMovimientoId] : [p.empresaId, p.cajaId, monto]
+  );
+  if (p.vincularMovimientoId && !cand[0]) {
+    throw new CuentasError(400, "El ingreso indicado no existe en esa caja, no coincide el monto o ya está vinculado.");
+  }
+
+  const concepto = `Reposición a caja del Market (caja ${cj[0].numero_caja})${p.concepto?.trim() ? ` — ${p.concepto.trim()}` : ""}`;
+  let movId: string;
+  let vinculado = false;
+  let fecha: string | null = null;
+  if (cand[0]) {
+    movId = String(cand[0].id);
+    vinculado = true;
+    fecha = new Date(cand[0].fecha as string).toISOString();
+  } else {
+    movId = await registrarMovimientoCaja({
+      schemaRaw: p.schemaRaw, empresaId: p.empresaId, sucursalId, cajaId: p.cajaId,
+      tipo: "ingreso", concepto: `Reposición desde ${cu[0].nombre}${p.concepto?.trim() ? ` — ${p.concepto.trim()}` : ""}`,
+      monto, metodoPago: "efectivo", usuarioId: p.usuarioId, usuarioNombre: p.usuarioNombre,
+    });
+  }
+  try {
+    await pool().query(
+      `INSERT INTO ${tM} (empresa_id, cuenta_id, fecha, tipo, concepto, monto, origen, origen_id, sucursal_id, usuario_nombre)
+       VALUES ($1::uuid,$2::uuid,COALESCE($3::timestamptz, now()),'egreso',$4,$5::numeric,'reposicion_caja',$6,$7::uuid,$8)`,
+      [p.empresaId, p.cuentaId, fecha, concepto, monto, movId, sucursalId, p.usuarioNombre]
+    );
+  } catch (e) {
+    if (!vinculado) {
+      await pool().query(`DELETE FROM ${tCM} WHERE id=$1::uuid AND empresa_id=$2::uuid`, [movId, p.empresaId]).catch(() => null);
+    }
+    throw e;
+  }
+  return { vinculado, movimiento_caja_id: movId };
+}
+
 export type MovimientoFila = {
   id: string;
   cuenta_id: string;

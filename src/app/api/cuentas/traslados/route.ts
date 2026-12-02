@@ -4,6 +4,7 @@ import { resolverCtx, respError } from "../_ctx";
 import {
   transferirEntreCuentas,
   retirarDeCajaACuenta,
+  reponerCajaDesdeCuenta,
   anularTransferencia,
 } from "@/lib/cuentas/server/cuentas-pg";
 
@@ -43,6 +44,16 @@ export async function POST(request: NextRequest) {
         usuarioId: ctx.usuarioId, usuarioNombre: ctx.usuarioNombre,
       });
       return NextResponse.json(successResponse({ ok: true }));
+    }
+    if (tipo === "reposicion_caja") {
+      if (!s("caja_id") || !s("cuenta_id")) return NextResponse.json(errorResponse("Elegí la caja y la cuenta de origen."), { status: 400 });
+      const out = await reponerCajaDesdeCuenta({
+        schemaRaw: ctx.schema, empresaId: ctx.empresaId, cajaId: s("caja_id"), cuentaId: s("cuenta_id"),
+        monto: Number(b.monto) || 0, concepto: s("concepto") || null,
+        vincularMovimientoId: s("vincular_movimiento_id") || null,
+        usuarioId: ctx.usuarioId, usuarioNombre: ctx.usuarioNombre,
+      });
+      return NextResponse.json(successResponse(out));
     }
     if (tipo === "anular_transferencia") {
       if (s("motivo").length < 5) return NextResponse.json(errorResponse("Indicá el motivo (mínimo 5 caracteres)."), { status: 400 });
