@@ -370,15 +370,15 @@ export default function CuentasSaldosPage() {
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className={labelCls}>Cuenta origen</label>
-                  <select value={rpCuenta} onChange={(e) => setRpCuenta(e.target.value)} className={inputCls}>
+                  <label htmlFor="rp-cuenta-origen" className={labelCls}>Cuenta origen</label>
+                  <select id="rp-cuenta-origen" value={rpCuenta} onChange={(e) => setRpCuenta(e.target.value)} className={inputCls}>
                     <option value="">Elegí la cuenta…</option>
                     {activas.filter((c) => c.tipo === "caja_chica").map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className={labelCls}>Caja del Market destino</label>
-                  <select value={rpCaja} onChange={(e) => setRpCaja(e.target.value)} className={inputCls}>
+                  <label htmlFor="rp-caja-destino" className={labelCls}>Caja del Market destino</label>
+                  <select id="rp-caja-destino" value={rpCaja} onChange={(e) => setRpCaja(e.target.value)} className={inputCls}>
                     <option value="">Elegí la caja abierta…</option>
                     {cajasAbiertas.map((c) => (
                       <option key={c.id} value={c.id}>Caja {c.numero_caja}{c.sucursal_nombre ? ` · ${c.sucursal_nombre}` : ""} ({gs(c.efectivo)})</option>
@@ -386,8 +386,8 @@ export default function CuentasSaldosPage() {
                   </select>
                 </div>
                 <div>
-                  <label className={labelCls}>Monto a reponer (Gs.)</label>
-                  <input type="number" min={0} value={rpMonto} onChange={(e) => setRpMonto(e.target.value)} placeholder="0" className={inputCls} />
+                  <label htmlFor="rp-monto" className={labelCls}>Monto a reponer (Gs.)</label>
+                  <input id="rp-monto" type="number" min={0} value={rpMonto} onChange={(e) => setRpMonto(e.target.value)} placeholder="0" className={inputCls} />
                 </div>
                 <div>
                   <label className={labelCls}>Concepto</label>
