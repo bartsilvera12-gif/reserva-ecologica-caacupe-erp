@@ -421,8 +421,8 @@ export default function CuentasSaldosPage() {
         <div className="flex flex-wrap items-end gap-3 border-b border-slate-200 px-5 py-3">
           <h2 className="mr-auto text-sm font-bold tracking-wider text-slate-700">Control de cheques</h2>
           <div>
-            <label className={labelCls}>Estado</label>
-            <select value={chFiltro} onChange={(e) => setChFiltro(e.target.value)} className={inputCls}>
+            <label htmlFor="ch-filtro" className={labelCls}>Estado de cheques</label>
+            <select id="ch-filtro" value={chFiltro} onChange={(e) => setChFiltro(e.target.value)} className={inputCls}>
               <option value="pendiente">Pendientes</option>
               <option value="depositado">Depositados</option>
               <option value="">Todos</option>
