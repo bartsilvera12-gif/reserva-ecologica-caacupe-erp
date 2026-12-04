@@ -19,7 +19,7 @@ const num = (v: unknown): number => {
 };
 
 export type ChequeTipo = "recibido" | "emitido";
-export type ChequeEstado = "pendiente" | "acreditado" | "debitado" | "rechazado" | "anulado";
+export type ChequeEstado = "pendiente" | "depositado" | "acreditado" | "debitado" | "rechazado" | "anulado";
 
 export type ChequeFila = {
   id: string;
@@ -35,6 +35,9 @@ export type ChequeFila = {
   origen_id: string | null;
   referencia: string | null;
   observaciones: string | null;
+  fecha_recepcion: string | null;
+  fecha_deposito: string | null;
+  fecha_acreditacion: string | null;
   confirmado_at: string | null;
   confirmado_por: string | null;
   creado_por: string | null;
@@ -53,13 +56,14 @@ export async function listarCheques(
   const tK = quoteSchemaTable(schema, "cheques");
   const tC = quoteSchemaTable(schema, "cuentas_financieras");
   const { rows } = await pool().query(
-    `SELECT k.*, c.nombre AS cuenta_nombre, k.fecha_prevista::text AS fecha_txt,
+    `SELECT k.*, c.nombre AS cuenta_nombre, k.fecha_prevista::text AS fecha_txt, k.fecha_recepcion::text AS fecha_recepcion_txt,
+            k.fecha_deposito::text AS fecha_deposito_txt, k.fecha_acreditacion::text AS fecha_acreditacion_txt,
             (k.fecha_prevista - (now() AT TIME ZONE 'America/Asuncion')::date) AS dias
        FROM ${tK} k JOIN ${tC} c ON c.id = k.cuenta_id
       WHERE k.empresa_id=$1::uuid
         AND ($2::text IS NULL OR k.estado=$2::text)
         AND ($3::text IS NULL OR k.tipo=$3::text)
-      ORDER BY (k.estado='pendiente') DESC, k.fecha_prevista ASC, k.created_at ASC
+      ORDER BY (k.estado IN ('pendiente','depositado')) DESC, k.fecha_prevista ASC, k.created_at ASC
       LIMIT 500`,
     [empresaId, f.estado || null, f.tipo || null]
   );
@@ -77,10 +81,13 @@ export async function listarCheques(
     origen_id: r.origen_id ?? null,
     referencia: r.referencia ?? null,
     observaciones: r.observaciones ?? null,
+    fecha_recepcion: r.fecha_recepcion_txt ?? null,
+    fecha_deposito: r.fecha_deposito_txt ?? null,
+    fecha_acreditacion: r.fecha_acreditacion_txt ?? null,
     confirmado_at: r.confirmado_at ? new Date(r.confirmado_at as string).toISOString() : null,
     confirmado_por: r.confirmado_por ?? null,
     creado_por: r.creado_por ?? null,
-    dias: r.estado === "pendiente" ? num(r.dias) : null,
+    dias: r.estado === "pendiente" || r.estado === "depositado" ? num(r.dias) : null,
   }));
 }
 
@@ -94,6 +101,8 @@ export async function crearCheque(p: {
   banco: string;
   monto: number;
   fechaPrevista: string;
+  fechaRecepcion?: string | null;
+  fechaDeposito?: string | null;
   cuentaId: string;
   origen?: string | null;
   origenId?: string | null;
@@ -109,6 +118,8 @@ export async function crearCheque(p: {
   if (!p.banco.trim()) throw new CuentasError(400, "Ingresá el banco del cheque.");
   if (!(num(p.monto) > 0)) throw new CuentasError(400, "El monto debe ser mayor a 0.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.fechaPrevista)) throw new CuentasError(400, "Ingresá la fecha prevista.");
+  const fechaOk = (v?: string | null) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v);
+  if (!fechaOk(p.fechaRecepcion) || !fechaOk(p.fechaDeposito)) throw new CuentasError(400, "Fecha inválida.");
   if (p.origen && !ORIGENES.has(p.origen)) throw new CuentasError(400, "Origen inválido.");
 
   const { rows: cu } = await pool().query(
@@ -124,18 +135,20 @@ export async function crearCheque(p: {
   );
   if (dup[0]) throw new CuentasError(409, "Ya hay un cheque cargado con ese número y banco.");
 
+  const estadoInicial = p.fechaDeposito && p.tipo === "recibido" ? "depositado" : "pendiente";
   const { rows } = await pool().query(
-    `INSERT INTO ${tK} (empresa_id, sucursal_id, tipo, numero, banco, monto, fecha_prevista, cuenta_id, origen, origen_id, referencia, observaciones, creado_por)
-     VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6::numeric,$7::date,$8::uuid,$9,$10,$11,$12,$13) RETURNING id`,
+    `INSERT INTO ${tK} (empresa_id, sucursal_id, tipo, numero, banco, monto, fecha_prevista, cuenta_id, origen, origen_id, referencia, observaciones, creado_por, fecha_recepcion, fecha_deposito, estado)
+     VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6::numeric,$7::date,$8::uuid,$9,$10,$11,$12,$13,$14::date,$15::date,$16) RETURNING id`,
     [
       p.empresaId, p.sucursalId ?? null, p.tipo, p.numero.trim(), p.banco.trim(), num(p.monto), p.fechaPrevista, p.cuentaId,
       p.origen || null, p.origenId?.trim() || null, p.referencia?.trim() || null, p.observaciones?.trim() || null, p.usuarioNombre ?? null,
+      p.fechaRecepcion || null, p.tipo === "recibido" ? p.fechaDeposito || null : null, estadoInicial,
     ]
   );
   await pool().query(
     `INSERT INTO ${tH} (empresa_id, cheque_id, estado_anterior, estado_nuevo, motivo, usuario_nombre)
-     VALUES ($1::uuid,$2::uuid,NULL,'pendiente','Cheque registrado',$3)`,
-    [p.empresaId, rows[0].id, p.usuarioNombre ?? null]
+     VALUES ($1::uuid,$2::uuid,NULL,$4,'Cheque registrado',$3)`,
+    [p.empresaId, rows[0].id, p.usuarioNombre ?? null, estadoInicial]
   );
   return { id: String(rows[0].id) };
 }
@@ -197,7 +210,9 @@ export async function resolverCheque(p: {
   schemaRaw: string;
   empresaId: string;
   chequeId: string;
-  accion: "confirmar" | "rechazar" | "anular";
+  accion: "confirmar" | "depositar" | "rechazar" | "anular";
+  /** YYYY-MM-DD: fecha real de depósito (depositar) o de acreditación/débito (confirmar). */
+  fecha?: string | null;
   motivo?: string | null;
   usuarioNombre?: string | null;
 }): Promise<{ estado: ChequeEstado }> {
@@ -213,27 +228,35 @@ export async function resolverCheque(p: {
     );
     const k = rows[0];
     if (!k) throw new CuentasError(404, "Cheque no encontrado.");
-    if (k.estado !== "pendiente") throw new CuentasError(409, `El cheque ya está ${String(k.estado).toLowerCase()}: no se puede confirmar de nuevo.`);
+    if (p.accion === "depositar" ? k.estado !== "pendiente" : !["pendiente", "depositado"].includes(k.estado)) throw new CuentasError(409, `El cheque ya está ${String(k.estado).toLowerCase()}: no se puede confirmar de nuevo.`);
 
     let nuevo: ChequeEstado;
-    if (p.accion === "confirmar") nuevo = k.tipo === "recibido" ? "acreditado" : "debitado";
+    if (p.fecha && !/^\d{4}-\d{2}-\d{2}$/.test(p.fecha)) throw new CuentasError(400, "Fecha inválida.");
+    if (p.accion === "depositar") {
+      if (k.tipo !== "recibido") throw new CuentasError(400, "Solo los cheques recibidos se depositan.");
+      nuevo = "depositado";
+    } else if (p.accion === "confirmar") nuevo = k.tipo === "recibido" ? "acreditado" : "debitado";
     else if (p.accion === "rechazar") nuevo = "rechazado";
     else nuevo = "anulado";
 
-    if (p.accion !== "confirmar" && (p.motivo ?? "").trim().length < 5) {
+    if ((p.accion === "rechazar" || p.accion === "anular") && (p.motivo ?? "").trim().length < 5) {
       throw new CuentasError(400, "Indicá el motivo (mínimo 5 caracteres).");
     }
 
     await client.query(
-      `UPDATE ${tK} SET estado=$2, confirmado_at=now(), confirmado_por=$3, updated_at=now(),
+      `UPDATE ${tK} SET estado=$2, updated_at=now(),
+              confirmado_at = CASE WHEN $2='depositado' THEN confirmado_at ELSE now() END,
+              confirmado_por = CASE WHEN $2='depositado' THEN confirmado_por ELSE $3 END,
+              fecha_deposito = CASE WHEN $2='depositado' THEN COALESCE($5::date, (now() AT TIME ZONE 'America/Asuncion')::date) ELSE fecha_deposito END,
+              fecha_acreditacion = CASE WHEN $2 IN ('acreditado','debitado') THEN COALESCE($5::date, (now() AT TIME ZONE 'America/Asuncion')::date) ELSE fecha_acreditacion END,
               observaciones = CASE WHEN $4::text IS NULL THEN observaciones ELSE COALESCE(observaciones || ' | ', '') || $4::text END
         WHERE id=$1::uuid`,
-      [p.chequeId, nuevo, p.usuarioNombre ?? null, p.accion === "confirmar" ? null : (p.motivo ?? "").trim()]
+      [p.chequeId, nuevo, p.usuarioNombre ?? null, p.accion === "confirmar" || p.accion === "depositar" ? null : (p.motivo ?? "").trim(), p.fecha || null]
     );
     await client.query(
       `INSERT INTO ${tH} (empresa_id, cheque_id, estado_anterior, estado_nuevo, motivo, usuario_nombre)
-       VALUES ($1::uuid,$2::uuid,'pendiente',$3,$4,$5)`,
-      [p.empresaId, p.chequeId, nuevo, p.accion === "confirmar" ? null : (p.motivo ?? "").trim(), p.usuarioNombre ?? null]
+       VALUES ($1::uuid,$2::uuid,$6,$3,$4,$5)`,
+      [p.empresaId, p.chequeId, nuevo, p.accion === "confirmar" || p.accion === "depositar" ? null : (p.motivo ?? "").trim(), p.usuarioNombre ?? null, String(k.estado)]
     );
     await client.query("COMMIT");
 
@@ -243,6 +266,7 @@ export async function resolverCheque(p: {
           schemaRaw: p.schemaRaw, empresaId: p.empresaId, origen: "cheque", origenId: p.chequeId,
           usuarioNombre: p.usuarioNombre,
           deseado: {
+            fecha: p.fecha || null,
             cuentaId: String(k.cuenta_id),
             tipo: k.tipo === "recibido" ? "ingreso" : "egreso",
             monto: num(k.monto),
@@ -253,7 +277,7 @@ export async function resolverCheque(p: {
         });
       } catch (e) {
         // Vuelve a pendiente para que no quede "confirmado" sin movimiento.
-        await pool().query(`UPDATE ${tK} SET estado='pendiente', confirmado_at=NULL, confirmado_por=NULL WHERE id=$1::uuid`, [p.chequeId]).catch(() => null);
+        await pool().query(`UPDATE ${tK} SET estado=$2, confirmado_at=NULL, confirmado_por=NULL, fecha_acreditacion=NULL WHERE id=$1::uuid`, [p.chequeId, String(k.estado)]).catch(() => null);
         await pool().query(`DELETE FROM ${tH} WHERE cheque_id=$1::uuid AND estado_nuevo=$2 AND id = (SELECT id FROM ${tH} WHERE cheque_id=$1::uuid ORDER BY created_at DESC LIMIT 1)`, [p.chequeId, nuevo]).catch(() => null);
         throw e;
       }

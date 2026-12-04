@@ -40,17 +40,17 @@ export async function POST(request: NextRequest) {
       const out = await crearCheque({
         schemaRaw: ctx.schema, empresaId: ctx.empresaId, sucursalId: ctx.sucursalId, usuarioNombre: ctx.usuarioNombre,
         tipo: s("tipo"), numero: s("numero"), banco: s("banco"), monto: Number(b.monto) || 0,
-        fechaPrevista: s("fecha_prevista"), cuentaId: s("cuenta_id"),
+        fechaPrevista: s("fecha_prevista"), fechaRecepcion: s("fecha_recepcion") || null, fechaDeposito: s("fecha_deposito") || null, cuentaId: s("cuenta_id"),
         origen: s("origen") || null, origenId: s("origen_id") || null,
         referencia: s("referencia") || null, observaciones: s("observaciones") || null,
       });
       return NextResponse.json(successResponse(out));
     }
-    if (accion === "confirmar" || accion === "rechazar" || accion === "anular") {
+    if (accion === "confirmar" || accion === "depositar" || accion === "rechazar" || accion === "anular") {
       if (!s("cheque_id")) return NextResponse.json(errorResponse("Falta el cheque."), { status: 400 });
       const out = await resolverCheque({
         schemaRaw: ctx.schema, empresaId: ctx.empresaId, chequeId: s("cheque_id"), accion,
-        motivo: s("motivo") || null, usuarioNombre: ctx.usuarioNombre,
+        fecha: s("fecha") || null, motivo: s("motivo") || null, usuarioNombre: ctx.usuarioNombre,
       });
       return NextResponse.json(successResponse(out));
     }

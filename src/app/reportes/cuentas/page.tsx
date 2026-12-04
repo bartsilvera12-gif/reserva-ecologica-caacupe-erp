@@ -58,6 +58,9 @@ type Cheque = {
   banco: string;
   monto: number;
   fecha_prevista: string;
+  fecha_recepcion: string | null;
+  fecha_deposito: string | null;
+  fecha_acreditacion: string | null;
   cuenta_nombre: string;
   estado: string;
   origen: string | null;
@@ -67,7 +70,7 @@ type Cheque = {
   dias: number | null;
 };
 const ESTADO_CHEQUE: Record<string, string> = {
-  pendiente: "Pendiente", acreditado: "Acreditado", debitado: "Debitado", rechazado: "Rechazado", anulado: "Anulado",
+  pendiente: "Pendiente", depositado: "Depositado", acreditado: "Acreditado", debitado: "Debitado", rechazado: "Rechazado", anulado: "Anulado",
 };
 const fmtDia = (d: string) => d.split("-").reverse().join("/");
 
@@ -122,6 +125,8 @@ export default function CuentasSaldosPage() {
   const [chBanco, setChBanco] = useState("");
   const [chMonto, setChMonto] = useState("");
   const [chFecha, setChFecha] = useState("");
+  const [chRecepcion, setChRecepcion] = useState("");
+  const [chDeposito, setChDeposito] = useState("");
   const [chCuenta, setChCuenta] = useState("");
   const [chRef, setChRef] = useState("");
   const [chOrigen, setChOrigen] = useState("");
@@ -419,6 +424,7 @@ export default function CuentasSaldosPage() {
             <label className={labelCls}>Estado</label>
             <select value={chFiltro} onChange={(e) => setChFiltro(e.target.value)} className={inputCls}>
               <option value="pendiente">Pendientes</option>
+              <option value="depositado">Depositados</option>
               <option value="">Todos</option>
               <option value="acreditado">Acreditados</option>
               <option value="debitado">Debitados</option>
@@ -471,7 +477,15 @@ export default function CuentasSaldosPage() {
             <input id="ch-fecha" type="date" value={chFecha} onChange={(e) => setChFecha(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label htmlFor="ch-cuenta" className={labelCls}>Cuenta bancaria</label>
+            <label htmlFor="ch-recepcion" className={labelCls}>Fecha de recepción</label>
+            <input id="ch-recepcion" type="date" value={chRecepcion} onChange={(e) => setChRecepcion(e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="ch-deposito" className={labelCls}>Fecha de depósito (si ya se depositó)</label>
+            <input id="ch-deposito" type="date" value={chDeposito} onChange={(e) => setChDeposito(e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="ch-cuenta"className={labelCls}>Cuenta bancaria</label>
             <select id="ch-cuenta" value={chCuenta} onChange={(e) => setChCuenta(e.target.value)} className={inputCls}>
               <option value="">Elegí la cuenta…</option>
               {activas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
@@ -498,10 +512,10 @@ export default function CuentasSaldosPage() {
                 accionCheque(
                   {
                     accion: "crear", tipo: chTipo, numero: chNumero, banco: chBanco, monto: Number(chMonto),
-                    fecha_prevista: chFecha, cuenta_id: chCuenta, origen: chOrigen, referencia: chRef,
+                    fecha_prevista: chFecha, fecha_recepcion: chRecepcion, fecha_deposito: chDeposito, cuenta_id: chCuenta, origen: chOrigen, referencia: chRef,
                   },
                   "Cheque registrado como pendiente. No modifica el saldo hasta confirmarlo.",
-                  () => { setChNumero(""); setChBanco(""); setChMonto(""); setChFecha(""); setChRef(""); setChOrigen(""); }
+                  () => { setChNumero(""); setChBanco(""); setChMonto(""); setChFecha(""); setChRecepcion(""); setChDeposito(""); setChRef(""); setChOrigen(""); }
                 )
               }
               className="rounded-lg bg-[#4FAEB2] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3F8E91] disabled:opacity-50"
@@ -547,19 +561,39 @@ export default function CuentasSaldosPage() {
                   <td className="px-4 py-2">{ESTADO_CHEQUE[c.estado] ?? c.estado}</td>
                   <td className="px-4 py-2 text-slate-500">{c.origen ? `${c.origen}${c.referencia ? ` ${c.referencia}` : ""}` : "—"}</td>
                   <td className="px-4 py-2 text-slate-500 whitespace-nowrap">
+                    {c.fecha_recepcion && <div>Recibido: {fmtDia(c.fecha_recepcion)}</div>}
+                    {c.fecha_deposito && <div>Depositado: {fmtDia(c.fecha_deposito)}</div>}
+                    {c.fecha_acreditacion && <div>Acreditado: {fmtDia(c.fecha_acreditacion)}</div>}
                     {c.confirmado_at ? `${fmtFecha(c.confirmado_at)} · ${c.confirmado_por ?? "—"}` : "—"}
                   </td>
                   <td className="px-4 py-2 whitespace-nowrap space-x-3">
-                    {c.estado === "pendiente" && (
+                    {c.estado === "pendiente" && c.tipo === "recibido" && (
+                      <button
+                        disabled={busy}
+                        onClick={() => {
+                          const f = window.prompt("Fecha real del depósito (AAAA-MM-DD):", new Date().toLocaleDateString("en-CA", { timeZone: "America/Asuncion" }));
+                          if (f) accionCheque({ accion: "depositar", cheque_id: c.id, fecha: f }, "Cheque marcado como depositado. El saldo no cambia hasta que se acredite.");
+                        }}
+                        className="text-xs font-semibold text-sky-700 hover:underline disabled:opacity-50"
+                      >
+                        Marcar depositado
+                      </button>
+                    )}
+                    {(c.estado === "pendiente" || c.estado === "depositado") && (
                       <>
                         <button
                           disabled={busy}
-                          onClick={() =>
+                          onClick={() => {
+                            const f = window.prompt(
+                              c.tipo === "recibido" ? "Fecha real de acreditación (AAAA-MM-DD):" : "Fecha real del débito (AAAA-MM-DD):",
+                              new Date().toLocaleDateString("en-CA", { timeZone: "America/Asuncion" })
+                            );
+                            if (!f) return;
                             accionCheque(
-                              { accion: "confirmar", cheque_id: c.id },
+                              { accion: "confirmar", cheque_id: c.id, fecha: f },
                               c.tipo === "recibido" ? "Cheque acreditado: se sumó al saldo de la cuenta." : "Cheque debitado: se descontó del saldo de la cuenta."
-                            )
-                          }
+                            );
+                          }}
                           className="text-xs font-semibold text-emerald-700 hover:underline disabled:opacity-50"
                         >
                           {c.tipo === "recibido" ? "Confirmar acreditación" : "Confirmar débito"}
