@@ -49,7 +49,12 @@ function esRucNoHabilitado(raw: string): boolean {
 
 /** 0160: dRucRec inválido. SET rechaza el formato del RUC (longitud, prefijo, etc.). */
 function esRucRecInvalido(raw: string): boolean {
-  return /0160/.test(raw) || /drucrec\s*(es\s*)?inv[aá]lido/i.test(raw);
+  return /drucrec\s*(es\s*)?inv[aá]lido/i.test(raw) || /ruc del receptor.*(formato|inv[aá]lido)/i.test(raw);
+}
+
+/** 0160 "XML Mal Formado": error genérico de SET (no apunta a un campo concreto, no es necesariamente el RUC). */
+function esXmlMalFormado(raw: string): boolean {
+  return /0160/.test(raw) || /xml mal formado/i.test(raw);
 }
 
 /** 0362 [1330]: número de casa del receptor obligatorio. Ya resuelto por código;
@@ -108,6 +113,19 @@ export function friendlyErrorMsg(input: FriendlyErrorInput): FriendlyErrorOutput
       detalle: [
         "Verificá en la ficha del cliente que el RUC esté cargado como «cuerpo-DV» (ej. 2431868-0), sin puntos ni espacios y con solo dígitos.",
         "Si el cliente es una persona física y su RUC no está inscripto, destildá «Es contribuyente» y emití como B2C (consumidor final).",
+      ].join("\n"),
+      codigo: "0160",
+      reconocido: true,
+    };
+  }
+
+  if (esXmlMalFormado(raw)) {
+    return {
+      titulo: "SET rechazó el envío: el XML llegó mal formado (error genérico, no indica un campo puntual).",
+      detalle: [
+        "El código 0160 de SET no señala el RUC ni ningún campo en particular. Si el RUC de la ficha está bien cargado (ej. 3991643-0), no es la causa.",
+        "Pasos: 1) «Regenerar documento» para armar el XML de nuevo con los datos actuales de la ficha. 2) «Firmar». 3) «Enviar a SET» (también se puede reenviar desde «error_envio»).",
+        "Si vuelve a fallar con el mismo código, pasale a soporte el CDC del documento para revisar el XML enviado.",
       ].join("\n"),
       codigo: "0160",
       reconocido: true,
