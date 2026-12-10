@@ -47,7 +47,10 @@ const METODO_LABEL: Record<string, string> = {
 };
 
 function fmtGs(n: number, moneda = "PYG") {
-  return (moneda === "USD" ? "USD " : "Gs. ") + Math.round(Number(n) || 0).toLocaleString("es-PY");
+  // Formato fijo (no depende del locale del servidor/navegador → sin desajuste de hidratación).
+  const r = Math.round(Number(n) || 0);
+  const miles = String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return (moneda === "USD" ? "USD " : "Gs. ") + (r < 0 ? "-" : "") + miles;
 }
 function ymd(iso: string | null): string {
   if (!iso) return "";

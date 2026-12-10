@@ -65,7 +65,8 @@ const METODO_LABEL: Record<string, string> = {
 };
 
 function fmtGs(n: number) {
-  return "Gs. " + Math.round(Number(n) || 0).toLocaleString("es-PY");
+  const r = Math.round(Number(n) || 0);
+  return "Gs. " + (r < 0 ? "-" : "") + String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 function fmtFecha(iso: string | null): string {
   if (!iso) return "—";
