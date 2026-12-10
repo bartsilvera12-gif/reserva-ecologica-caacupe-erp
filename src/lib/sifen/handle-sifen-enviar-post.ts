@@ -85,10 +85,13 @@ export async function handleSifenEnviarPost(
     return NextResponse.json(errorResponse(MSG_DOC_APROBADO), { status: 409 });
   }
 
-  if (String(feRow.estado_sifen) !== "firmado") {
+  // Se permite reintentar desde "error_envio" (igual que la Nota de Crédito) si ya hay XML firmado;
+  // el panel muestra "Enviar a SET" en ese estado.
+  const estadoOrigen = String(feRow.estado_sifen);
+  if (estadoOrigen !== "firmado" && estadoOrigen !== "error_envio") {
     return NextResponse.json(
       errorResponse(
-        `Solo se puede enviar a SET con estado "firmado". Estado actual: "${feRow.estado_sifen}".`
+        `Solo se puede enviar a SET con estado "firmado" (o reintento desde "error_envio"). Estado actual: "${feRow.estado_sifen}".`
       ),
       { status: 409 }
     );
@@ -224,7 +227,7 @@ export async function handleSifenEnviarPost(
     .update({ estado_sifen: "enviado" })
     .eq("id", feRow.id)
     .eq("empresa_id", auth.empresa_id)
-    .eq("estado_sifen", "firmado")
+    .eq("estado_sifen", estadoOrigen)
     .select("id");
   if (errTomar) {
     return NextResponse.json(errorResponse(errTomar.message), { status: 400 });
@@ -238,7 +241,7 @@ export async function handleSifenEnviarPost(
   const revertirToma = async () => {
     await supabase
       .from("factura_electronica")
-      .update({ estado_sifen: "firmado" })
+      .update({ estado_sifen: estadoOrigen })
       .eq("id", feRow.id)
       .eq("empresa_id", auth.empresa_id)
       .eq("estado_sifen", "enviado");
@@ -267,7 +270,7 @@ export async function handleSifenEnviarPost(
 
   const respuestaJson = respuestaRecibeLoteJson(resp);
 
-  const previousEstado = "firmado";
+  const previousEstado = estadoOrigen;
   const previousError = feRow.error == null ? null : String(feRow.error);
   const previousProt = feRow.sifen_d_prot_cons_lote == null ? null : String(feRow.sifen_d_prot_cons_lote);
   const previousUltima = feRow.sifen_ultima_respuesta_recibe_lote;
