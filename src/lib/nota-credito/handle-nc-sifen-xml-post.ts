@@ -57,7 +57,7 @@ export async function handleNcSifenXmlPost(opts: {
   if (estadoErp === "anulada_borrador") {
     return NextResponse.json(errorResponse("La nota de crédito está anulada."), { status: 409 });
   }
-  if (estadoErp !== "borrador" && estadoErp !== "pendiente_envio_sifen") {
+  if (estadoErp !== "borrador" && estadoErp !== "pendiente_envio_sifen" && estadoErp !== "error") {
     return NextResponse.json(
       errorResponse(`No se puede generar XML en estado ERP "${estadoErp}".`),
       { status: 409 }
@@ -266,7 +266,7 @@ export async function handleNcSifenXmlPost(opts: {
     .update({ estado_erp: "pendiente_envio_sifen" })
     .eq("id", nid)
     .eq("empresa_id", auth.empresa_id)
-    .eq("estado_erp", "borrador");
+    .in("estado_erp", ["borrador", "error"]);
 
   const data: Record<string, unknown> = {
     nota_credito_electronica: updatedNe,
