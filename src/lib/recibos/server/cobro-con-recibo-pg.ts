@@ -316,6 +316,17 @@ export async function cobrarConRecibo(
         );
       }
 
+      // La NC solo se aplica a una factura que forma parte de ESTE cobro. Si la
+      // factura no tiene línea de cobro (importe 0), solo vale cuando la NC la
+      // cubre por completo; si no, el recibo mostraría una NC sin su factura.
+      const enCobro = aplic.some((x) => x.cuenta_por_cobrar_id === cxcDest.id);
+      if (!enCobro && impAplic < saldoDest - 0.001) {
+        throw new CobroReciboError(
+          400,
+          "La nota de crédito se aplicaría a una factura que no está incluida en este cobro. Tildá esa factura o destildá la NC."
+        );
+      }
+
       // Descuento en la CxC destino.
       const saldoNuevo = round2(saldoDest - impAplic);
       const totalDest = round2(num(cxcDest.total));

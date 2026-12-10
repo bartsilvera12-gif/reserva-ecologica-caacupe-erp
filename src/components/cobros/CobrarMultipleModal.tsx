@@ -699,7 +699,9 @@ export function CobrarMultipleModal({
                                   importe: e.target.checked ? String(nc.saldo_disponible) : "0",
                                   cuenta_por_cobrar_destino_id: e.target.checked
                                     ? (s.cuenta_por_cobrar_destino_id ||
-                                       cuentas.find((c) => sel[c.id]?.checked)?.id ||
+                                       // Solo se propone la factura de origen de la NC (si está tildada);
+                                       // si no, el operador elige: nunca se asigna a otra factura por defecto.
+                                       cuentas.find((c) => sel[c.id]?.checked && !!nc.factura_origen_numero && c.numero === nc.factura_origen_numero)?.id ||
                                        "")
                                     : "",
                                 },
