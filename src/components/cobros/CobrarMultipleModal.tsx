@@ -405,6 +405,12 @@ export function CobrarMultipleModal({
         setError("La factura destino de la NC ya no está disponible.");
         return;
       }
+      // Solo se aplican NC a facturas que forman parte de ESTE cobro: si la
+      // factura se destildó después de elegir la NC, no se debe aplicar a escondidas.
+      if (!sel[cxcDest.id]?.checked) {
+        setError(`La NC se aplicaría a ${cxcDest.numero}, que no está tildada en este cobro. Tildá esa factura o destildá la NC.`);
+        return;
+      }
       nc_aplicaciones.push({
         nota_credito_id: nc.id,
         cuenta_por_cobrar_destino_id: ns.cuenta_por_cobrar_destino_id,
