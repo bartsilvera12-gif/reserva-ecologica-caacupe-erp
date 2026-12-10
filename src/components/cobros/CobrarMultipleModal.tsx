@@ -707,6 +707,7 @@ export function CobrarMultipleModal({
                           <td className="py-2 px-2">
                             <input
                               type="checkbox"
+                              id={`nc-chk-${nc.id}`}
                               aria-label="Aplicar nota de crédito"
                               checked={s.checked}
                               onChange={(e) => setNcSel((prev) => ({
@@ -727,12 +728,14 @@ export function CobrarMultipleModal({
                             />
                           </td>
                           <td className="py-2 px-2 text-xs text-slate-700">
+                            <label htmlFor={`nc-chk-${nc.id}`} className="block cursor-pointer">
                             {nc.factura_origen_numero ? (
                               <>NC de <span className="font-mono">{nc.factura_origen_numero}</span></>
                             ) : (
                               <>NC · <span className="font-mono text-slate-500">{nc.id.slice(0, 8)}</span></>
                             )}
                             {nc.motivo ? <div className="text-[10px] text-slate-500 truncate max-w-[180px]" title={nc.motivo}>{nc.motivo}</div> : null}
+                            </label>
                           </td>
                           <td className="py-2 px-2 text-right tabular-nums text-amber-900">−{fmtGs(nc.saldo_disponible)}</td>
                           <td className="py-2 px-2 text-right">
