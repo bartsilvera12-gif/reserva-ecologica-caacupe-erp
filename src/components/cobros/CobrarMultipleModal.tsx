@@ -328,23 +328,6 @@ export function CobrarMultipleModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ncSel, cuentas, ncDisp]);
 
-  // Si se destilda una factura, las NC que apuntaban a ella quedan sin destino
-  // (el operador debe elegir otra de las facturas incluidas en el cobro).
-  useEffect(() => {
-    setNcSel((prev) => {
-      let mutated = false;
-      const next = { ...prev };
-      for (const id of Object.keys(prev)) {
-        const ns = prev[id];
-        if (ns.cuenta_por_cobrar_destino_id && !sel[ns.cuenta_por_cobrar_destino_id]?.checked) {
-          next[id] = { ...ns, cuenta_por_cobrar_destino_id: "" };
-          mutated = true;
-        }
-      }
-      return mutated ? next : prev;
-    });
-  }, [sel]);
-
   if (!open) return null;
 
   const pideBanco = metodo === "transferencia" || metodo === "tarjeta";
@@ -707,8 +690,6 @@ export function CobrarMultipleModal({
                           <td className="py-2 px-2">
                             <input
                               type="checkbox"
-                              id={`nc-chk-${nc.id}`}
-                              aria-label="Aplicar nota de crédito"
                               checked={s.checked}
                               onChange={(e) => setNcSel((prev) => ({
                                 ...prev,
@@ -728,14 +709,12 @@ export function CobrarMultipleModal({
                             />
                           </td>
                           <td className="py-2 px-2 text-xs text-slate-700">
-                            <label htmlFor={`nc-chk-${nc.id}`} className="block cursor-pointer">
                             {nc.factura_origen_numero ? (
                               <>NC de <span className="font-mono">{nc.factura_origen_numero}</span></>
                             ) : (
                               <>NC · <span className="font-mono text-slate-500">{nc.id.slice(0, 8)}</span></>
                             )}
                             {nc.motivo ? <div className="text-[10px] text-slate-500 truncate max-w-[180px]" title={nc.motivo}>{nc.motivo}</div> : null}
-                            </label>
                           </td>
                           <td className="py-2 px-2 text-right tabular-nums text-amber-900">−{fmtGs(nc.saldo_disponible)}</td>
                           <td className="py-2 px-2 text-right">
@@ -753,23 +732,12 @@ export function CobrarMultipleModal({
                           </td>
                           <td className="py-2 px-2">
                             <select
-                              aria-label="Factura donde se aplica la nota de crédito"
                               disabled={!s.checked}
                               value={s.cuenta_por_cobrar_destino_id}
-                              onChange={(e) => {
-                                const dest = cuentas.find((c) => c.id === e.target.value);
-                                // El importe no puede superar el saldo de la NC ni el de la factura elegida.
-                                const tope = dest ? Math.min(nc.saldo_disponible, dest.saldo) : nc.saldo_disponible;
-                                const impActual = Number(s.importe) || 0;
-                                setNcSel((prev) => ({
-                                  ...prev,
-                                  [nc.id]: {
-                                    ...s,
-                                    cuenta_por_cobrar_destino_id: e.target.value,
-                                    importe: String(impActual > tope ? tope : impActual),
-                                  },
-                                }));
-                              }}
+                              onChange={(e) => setNcSel((prev) => ({
+                                ...prev,
+                                [nc.id]: { ...s, cuenta_por_cobrar_destino_id: e.target.value },
+                              }))}
                               className="w-40 rounded border border-slate-300 px-2 py-1 text-xs bg-white disabled:bg-slate-100 disabled:text-slate-400"
                             >
                               <option value="">— Elegí factura —</option>
