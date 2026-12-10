@@ -328,6 +328,23 @@ export function CobrarMultipleModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ncSel, cuentas, ncDisp]);
 
+  // Si se destilda una factura, las NC que apuntaban a ella quedan sin destino
+  // (el operador debe elegir otra de las facturas incluidas en el cobro).
+  useEffect(() => {
+    setNcSel((prev) => {
+      let mutated = false;
+      const next = { ...prev };
+      for (const id of Object.keys(prev)) {
+        const ns = prev[id];
+        if (ns.cuenta_por_cobrar_destino_id && !sel[ns.cuenta_por_cobrar_destino_id]?.checked) {
+          next[id] = { ...ns, cuenta_por_cobrar_destino_id: "" };
+          mutated = true;
+        }
+      }
+      return mutated ? next : prev;
+    });
+  }, [sel]);
+
   if (!open) return null;
 
   const pideBanco = metodo === "transferencia" || metodo === "tarjeta";
@@ -734,10 +751,20 @@ export function CobrarMultipleModal({
                             <select
                               disabled={!s.checked}
                               value={s.cuenta_por_cobrar_destino_id}
-                              onChange={(e) => setNcSel((prev) => ({
-                                ...prev,
-                                [nc.id]: { ...s, cuenta_por_cobrar_destino_id: e.target.value },
-                              }))}
+                              onChange={(e) => {
+                                const dest = cuentas.find((c) => c.id === e.target.value);
+                                // El importe no puede superar el saldo de la NC ni el de la factura elegida.
+                                const tope = dest ? Math.min(nc.saldo_disponible, dest.saldo) : nc.saldo_disponible;
+                                const impActual = Number(s.importe) || 0;
+                                setNcSel((prev) => ({
+                                  ...prev,
+                                  [nc.id]: {
+                                    ...s,
+                                    cuenta_por_cobrar_destino_id: e.target.value,
+                                    importe: String(impActual > tope ? tope : impActual),
+                                  },
+                                }));
+                              }}
                               className="w-40 rounded border border-slate-300 px-2 py-1 text-xs bg-white disabled:bg-slate-100 disabled:text-slate-400"
                             >
                               <option value="">— Elegí factura —</option>
