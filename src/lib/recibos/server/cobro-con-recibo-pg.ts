@@ -260,6 +260,10 @@ export async function cobrarConRecibo(
       ncFacturaOrigenNumero: string | null;
     }> = [];
     let totalNcAplicado = 0;
+    // Una misma NC no puede venir dos veces en el mismo cobro.
+    if (new Set(ncApps.map((a) => a.nota_credito_id)).size !== ncApps.length) {
+      throw new CobroReciboError(400, "La misma nota de crédito está aplicada más de una vez en este cobro.");
+    }
     for (const a of ncApps) {
       // NC con lock — validar saldo disponible.
       const ncQ = await client.query<{

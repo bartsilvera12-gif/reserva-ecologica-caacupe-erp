@@ -411,6 +411,16 @@ export function CobrarMultipleModal({
         setError(`La NC se aplicaría a ${cxcDest.numero}, que no está tildada en este cobro. Tildá esa factura o destildá la NC.`);
         return;
       }
+      // Todas las NC elegidas para esa factura juntas no pueden superar su saldo.
+      let ncSobreDestino = 0;
+      for (const otra of ncDisp) {
+        const os = ncSel[otra.id];
+        if (os?.checked && os.cuenta_por_cobrar_destino_id === cxcDest.id) ncSobreDestino += Number(os.importe) || 0;
+      }
+      if (ncSobreDestino > cxcDest.saldo + 0.001) {
+        setError(`Las notas de crédito aplicadas a ${cxcDest.numero} (${fmtGs(ncSobreDestino)}) superan su saldo (${fmtGs(cxcDest.saldo)}).`);
+        return;
+      }
       nc_aplicaciones.push({
         nota_credito_id: nc.id,
         cuenta_por_cobrar_destino_id: ns.cuenta_por_cobrar_destino_id,
