@@ -20,6 +20,12 @@ export async function generarYAbrirRecibo(input: GenerarReciboInput): Promise<{ 
   // navegar cuando llega el id. Nuestro endpoint es mismo origen (no hay
   // riesgo de reverse-tabnabbing), así que el flag es innecesario.
   const tab = typeof window !== "undefined" ? window.open("about:blank", "_blank") : null;
+  // Mientras llega el id, la pestaña muestra un texto en vez de quedar en blanco.
+  try {
+    tab?.document.write(
+      '<!doctype html><title>Recibo de dinero</title><body style="font-family:sans-serif;padding:24px;color:#374151">Recibo de dinero: generando…</body>'
+    );
+  } catch { /* pestaña no accesible: se ignora */ }
   const cerrarTab = () => { try { tab?.close(); } catch { /* ya cerrada */ } };
   try {
     const res = await fetchWithSupabaseSession("/api/recibos-dinero", {
