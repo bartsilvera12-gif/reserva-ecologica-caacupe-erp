@@ -1,6 +1,7 @@
 import type { AppSupabaseClient } from "@/lib/supabase/schema";
 import { getFacturasServiceClientForEmpresa } from "@/lib/facturacion/facturas-service-client";
 import { buildAuthSintetico } from "@/lib/sifen/jobs/auth-sintetico";
+import { msHastaEnvioDiario } from "@/lib/sifen/jobs/envio-fin-de-dia";
 import {
   invokeSifenXml,
   invokeSifenFirmar,
@@ -464,6 +465,25 @@ export async function runSifenJob(job: SifenJobDTO): Promise<void> {
       const st = extraerEstadoSifen(fe);
       const necesitaEnviar =
         st === "firmado" || (st === "error_envio" && !!fe?.xml_firmado_path);
+      // Facturas de caja: ya están firmadas (el KuDE se imprime al cobrar);
+      // el envío a la SET queda para el final del día. Los reintentos y
+      // envíos manuales siguen saliendo al toque.
+      const esperaMs = job.origen === "auto_venta" && st === "firmado" ? msHastaEnvioDiario() : 0;
+      if (esperaMs > 0) {
+        const proximo = new Date(Date.now() + esperaMs).toISOString();
+        await supabase
+          .from("sifen_jobs")
+          .update({
+            estado: "pendiente",
+            etapa: null,
+            procesando_desde: null,
+            lock_owner: null,
+            proximo_reintento_at: proximo,
+          })
+          .eq("id", job.id);
+        console.log(`${label} firmado; envío a SET diferido hasta ${proximo}`);
+        return;
+      }
       if (necesitaEnviar) {
         await setSifenJobEtapa(supabase, job.id, "enviar");
         await logPreEnvioSifen(supabase, job.empresa_id, fid, label);
