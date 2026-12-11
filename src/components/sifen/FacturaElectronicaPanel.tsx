@@ -1133,17 +1133,33 @@ export function FacturaElectronicaPanel({
                     {action === "consulta-lote" ? "Consultando…" : "Consultar lote"}
                   </button>
                 ) : null}
+                {["firmado", "enviado", "en_proceso"].includes(stStr) ? (
+                  <a
+                    href={`/api/facturas/${facturaId}/sifen/kude`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-emerald-700 text-white text-sm font-semibold shadow-sm hover:bg-emerald-800"
+                  >
+                    Imprimir factura
+                  </a>
+                ) : null}
                 {primaryGenerarYEnviar ? (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void ejecutarGenerarYEnviar()}
-                    className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed hover:bg-slate-800"
+                    className={
+                      stStr === "firmado"
+                        ? "text-sm font-medium text-slate-600 hover:text-slate-900 underline-offset-2 hover:underline disabled:opacity-40"
+                        : "inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed hover:bg-slate-800"
+                    }
                   >
                     {action === "pipeline"
                       ? "Procesando…"
                       : stStr === "firmado" || (stStr === "error_envio" && fe?.xml_firmado_path?.trim())
-                        ? "Enviar a SET"
+                        ? stStr === "firmado"
+                          ? "Enviar ahora a la SET"
+                          : "Enviar a SET"
                         : "Generar y enviar"}
                   </button>
                 ) : null}
