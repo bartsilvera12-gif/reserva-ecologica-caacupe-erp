@@ -5,6 +5,7 @@ import { fetchWithSupabaseSession } from "@/lib/api/fetch-with-supabase-session"
 import { Wallet, X, Loader2, AlertTriangle, Search, CalendarClock } from "lucide-react";
 import ProgramarCuotasModal from "@/components/cuotas/ProgramarCuotasModal";
 import CuentaSelect, { useCuentasActivas } from "@/components/cuentas/CuentaSelect";
+import { ChequesEmitidosEditor, chequeVacio, sumaCheques, validarCheques, chequesParaEnviar, type ChequeFormRow } from "@/components/cheques/ChequesEmitidosEditor";
 
 type Cuenta = {
   id: string;
@@ -220,8 +221,7 @@ function ModalPago({ cuenta, onClose, onPagado }: { cuenta: Cuenta; onClose: () 
   const [metodo, setMetodo] = useState("efectivo");
   const [referencia, setReferencia] = useState("");
   const [cuentaId, setCuentaId] = useState("");
-  const [chequeNumero, setChequeNumero] = useState("");
-  const [chequeFecha, setChequeFecha] = useState("");
+  const [cheques, setCheques] = useState<ChequeFormRow[]>([chequeVacio(String(Math.round(cuenta.saldo)))]);
   const { cuentas: cuentasPago } = useCuentasActivas();
   const [guardando, setGuardando] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -235,10 +235,12 @@ function ModalPago({ cuenta, onClose, onPagado }: { cuenta: Cuenta; onClose: () 
 
   async function guardar() {
     setErr(null);
-    const m = Number(monto) || 0;
+    const m = metodo === "cheque" ? sumaCheques(cheques) : Number(monto) || 0;
+    if (metodo === "cheque") {
+      const e = validarCheques(cheques);
+      if (e) return setErr(e);
+    }
     if (m <= 0) return setErr("El monto debe ser mayor a 0.");
-    if (metodo === "cheque" && !chequeNumero.trim()) return setErr("Ingresá el número del cheque.");
-    if (metodo === "cheque" && !chequeFecha) return setErr("Ingresá la fecha de débito del cheque.");
     if (cuentasPago.length > 0 && !cuentaId) return setErr("Elegí la cuenta (banco o caja chica) de donde sale el pago.");
     // El saldo puede traer decimales (IVA), pero los guaraníes se manejan enteros y en pantalla se muestra redondeado.
     // Comparamos contra el saldo redondeado para no rechazar un pago igual al saldo mostrado.
@@ -249,7 +251,7 @@ function ModalPago({ cuenta, onClose, onPagado }: { cuenta: Cuenta; onClose: () 
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ monto: m, metodo_pago: metodo, referencia: referencia.trim() || undefined, cuenta_id: cuentaId || undefined,
-          cheque_numero: metodo === "cheque" ? chequeNumero.trim() : undefined, cheque_fecha: metodo === "cheque" ? chequeFecha : undefined }),
+          cheques: metodo === "cheque" ? chequesParaEnviar(cheques) : undefined }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(typeof json.error === "string" ? json.error : "No se pudo registrar.");
@@ -272,11 +274,13 @@ function ModalPago({ cuenta, onClose, onPagado }: { cuenta: Cuenta; onClose: () 
             {cuenta.proveedor_nombre} · {cuenta.numero_factura_proveedor || cuenta.compra_numero_control}
             <div className="mt-0.5 text-xs">Saldo pendiente: <span className="font-semibold text-slate-800">{fmtGs(cuenta.saldo, cuenta.moneda)}</span></div>
           </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Monto</label>
-            <input type="number" min={0} max={Math.round(cuenta.saldo)} step="any" value={monto} onChange={(e) => setMonto(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-right text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4FAEB2]" />
-          </div>
+          {metodo !== "cheque" && (
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Monto</label>
+              <input type="number" min={0} max={Math.round(cuenta.saldo)} step="any" value={monto} onChange={(e) => setMonto(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-right text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4FAEB2]" />
+            </div>
+          )}
           <div>
             <label className="mb-1 block text-sm font-medium text-slate-700">Método</label>
             <select value={metodo} onChange={(e) => setMetodo(e.target.value)}
@@ -289,19 +293,8 @@ function ModalPago({ cuenta, onClose, onPagado }: { cuenta: Cuenta; onClose: () 
             </select>
           </div>
           {metodo === "cheque" && (
-            <>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">Número de cheque</label>
-                <input value={chequeNumero} onChange={(e) => setChequeNumero(e.target.value)} placeholder="Nº de cheque"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#4FAEB2]" />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">Fecha de débito del cheque</label>
-                <input type="date" value={chequeFecha} onChange={(e) => setChequeFecha(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#4FAEB2]" />
-                <p className="mt-1 text-[11px] text-slate-500">Queda pendiente en Control de cheques hasta confirmar el débito.</p>
-              </div>
-            </>
+            <ChequesEmitidosEditor rows={cheques} onChange={setCheques} />
+
           )}
           <CuentaSelect
             cuentas={cuentasPago}

@@ -16,7 +16,7 @@ import { getChatPostgresPool, quoteSchemaTable } from "@/lib/supabase/chat-pg-po
 import { assertAllowedChatDataSchema } from "@/lib/supabase/chat-data-schema";
 import type { PoolClient } from "pg";
 import { sincronizarMovimientoOrigen } from "@/lib/cuentas/server/cuentas-pg";
-import { registrarChequeDeOperacion } from "@/lib/cuentas/server/cheques-pg";
+import { registrarChequeDeOperacion, type ChequeEmitidoInput } from "@/lib/cuentas/server/cheques-pg";
 
 function pool() {
   const p = getChatPostgresPool();
@@ -281,6 +281,8 @@ export async function registrarPagoProveedor(params: {
   /** Solo método "cheque": el pago genera un cheque emitido pendiente (no baja el saldo hasta confirmar el débito). */
   chequeNumero?: string | null;
   chequeFecha?: string | null;
+  /** Varios cheques en un mismo pago (cada uno con número, banco, importe y fecha de débito). Su suma = monto. */
+  cheques?: ChequeEmitidoInput[];
 }): Promise<{ saldo: number; estado: string }> {
   const schema = assertAllowedChatDataSchema(params.schemaRaw);
   const tCxp = quoteSchemaTable(schema, "cuentas_por_pagar");
@@ -339,13 +341,25 @@ export async function registrarPagoProveedor(params: {
     // Descuenta de la cuenta elegida (un solo movimiento por pago: no se duplica).
     if (params.cuentaId && params.metodoPago === "cheque") {
       try {
-        await registrarChequeDeOperacion({
-          schemaRaw: params.schemaRaw, empresaId: params.empresaId, sucursalId: params.sucursalId,
-          usuarioNombre: params.usuarioNombre, tipo: "emitido", numero: params.chequeNumero, monto,
-          fechaPrevista: params.chequeFecha ?? params.fecha, cuentaId: params.cuentaId,
-          origen: "pago", origenId: pagoId, referencia: params.referencia,
-          observaciones: `Pago a proveedor ${proveedorNombre}${nroFactura ? ` (fact. ${nroFactura})` : ""}`.trim(),
-        });
+        const lista = params.cheques && params.cheques.length > 0 ? params.cheques : null;
+        const obs = `Pago a proveedor ${proveedorNombre}${nroFactura ? ` (fact. ${nroFactura})` : ""}`.trim();
+        if (lista) {
+          for (const c of lista) {
+            await registrarChequeDeOperacion({
+              schemaRaw: params.schemaRaw, empresaId: params.empresaId, sucursalId: params.sucursalId,
+              usuarioNombre: params.usuarioNombre, tipo: "emitido", numero: c.numero, banco: c.banco, monto: c.monto,
+              fechaPrevista: c.fecha, cuentaId: params.cuentaId,
+              origen: "pago", origenId: pagoId, referencia: params.referencia, observaciones: obs, varios: true,
+            });
+          }
+        } else {
+          await registrarChequeDeOperacion({
+            schemaRaw: params.schemaRaw, empresaId: params.empresaId, sucursalId: params.sucursalId,
+            usuarioNombre: params.usuarioNombre, tipo: "emitido", numero: params.chequeNumero, monto,
+            fechaPrevista: params.chequeFecha ?? params.fecha, cuentaId: params.cuentaId,
+            origen: "pago", origenId: pagoId, referencia: params.referencia, observaciones: obs,
+          });
+        }
       } catch (e) {
         console.error("[cxp] pago registrado pero no se creó el cheque pendiente:", pagoId, e instanceof Error ? e.message : e);
       }

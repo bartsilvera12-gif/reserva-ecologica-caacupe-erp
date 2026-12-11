@@ -6,6 +6,7 @@ import { API_ERRORS } from "@/lib/api/errors";
 import { exigirSucursal } from "@/lib/sucursales/filtro";
 import { registrarPagoProveedor, CxpError } from "@/lib/cuentas-por-pagar/server/cxp-pg";
 import { exigirCuentaSiCorresponde, CuentasError } from "@/lib/cuentas/server/cuentas-pg";
+import { parsearChequesEmitidos, type ChequeEmitidoInput } from "@/lib/cuentas/server/cheques-pg";
 
 function esAprobador(rol: string | null | undefined): boolean {
   const r = (rol ?? "").trim().toLowerCase();
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { id } = await params;
 
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    const monto = Number(body.monto) || 0;
+    let monto = Number(body.monto) || 0;
     const metodoRaw = String(body.metodo_pago ?? "efectivo");
     const metodo = ["efectivo", "transferencia", "tarjeta", "cheque", "otro"].includes(metodoRaw) ? metodoRaw : "efectivo";
     const referencia = body.referencia != null && String(body.referencia).trim() !== "" ? String(body.referencia).trim() : null;
@@ -38,7 +39,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const chequeNumero = body.cheque_numero != null && String(body.cheque_numero).trim() !== "" ? String(body.cheque_numero).trim().slice(0, 50) : null;
     const chequeFechaRaw = typeof body.cheque_fecha === "string" ? body.cheque_fecha.trim() : "";
     const chequeFecha = /^\d{4}-\d{2}-\d{2}$/.test(chequeFechaRaw) ? chequeFechaRaw : null;
-    if (metodo === "cheque") {
+    let cheques: ChequeEmitidoInput[] = [];
+    if (metodo === "cheque" && Array.isArray(body.cheques) && body.cheques.length > 0) {
+      const pc = parsearChequesEmitidos(body.cheques);
+      if ("error" in pc) return NextResponse.json(errorResponse(pc.error), { status: 400 });
+      cheques = pc.cheques;
+      // El pago es la suma de los cheques.
+      monto = cheques.reduce((s, c) => s + c.monto, 0);
+    } else if (metodo === "cheque") {
       if (!chequeNumero) return NextResponse.json(errorResponse("Ingresá el número del cheque."), { status: 400 });
       if (!chequeFecha) return NextResponse.json(errorResponse("Ingresá la fecha de débito del cheque."), { status: 400 });
     }
@@ -47,6 +55,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       cuentaId,
       chequeNumero,
       chequeFecha,
+      cheques,
       schemaRaw: schema,
       empresaId,
       sucursalId,

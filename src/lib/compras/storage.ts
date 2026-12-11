@@ -136,6 +136,8 @@ export interface CompraHeaderPayload {
   cheque_numero?: string | null;
   /** Fecha prevista de débito del cheque (YYYY-MM-DD). */
   cheque_fecha?: string | null;
+  /** Varios cheques en una misma compra al contado (su suma = total de la compra). */
+  cheques?: { numero: string; banco?: string; monto: number; fecha: string }[];
   /** Cuenta (banco / caja chica) de donde sale el pago de una compra al contado. */
   cuenta_id?: string | null;
   comprobante_storage_path?: string | null;

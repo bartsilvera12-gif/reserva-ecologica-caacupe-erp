@@ -10,7 +10,7 @@ import {
   type CompraItemInput,
 } from "@/lib/compras/server/compras-pg";
 import { exigirSucursal, respuestaSucursalNoAsignada } from "@/lib/sucursales/filtro";
-import { registrarChequeDeOperacion } from "@/lib/cuentas/server/cheques-pg";
+import { registrarChequeDeOperacion, parsearChequesEmitidos, type ChequeEmitidoInput } from "@/lib/cuentas/server/cheques-pg";
 import { exigirCuentaSiCorresponde,sincronizarMovimientoOrigen, CuentasError } from "@/lib/cuentas/server/cuentas-pg";
 
 /**
@@ -140,6 +140,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Varios cheques en una misma compra: se validan ANTES de guardar (la suma tiene que dar el total).
+    const totalCompra = items.reduce((s, i) => s + i.total, 0);
+    let chequesLista: ChequeEmitidoInput[] = [];
+    if (header.tipo_pago === "contado" && metodoPago === "cheque" && Array.isArray(body.cheques) && body.cheques.length > 0) {
+      const pc = parsearChequesEmitidos(body.cheques);
+      if ("error" in pc) return NextResponse.json(errorResponse(pc.error), { status: 400 });
+      chequesLista = pc.cheques;
+      if (Math.abs(chequesLista.reduce((s, c) => s + c.monto, 0) - totalCompra) > 1) {
+        return NextResponse.json(errorResponse("La suma de los cheques debe coincidir con el total de la compra."), { status: 400 });
+      }
+    }
+
     try {
       const out = await insertComprasConImpacto(schema, empresaId, exigirSucursal(ctx.auth.sucursal_id), header, items);
 
@@ -147,15 +159,23 @@ export async function POST(request: NextRequest) {
       if (header.tipo_pago === "contado" && cuentaId && metodoPago === "cheque") {
         // Cheque emitido: queda PENDIENTE en el control de cheques; el saldo baja recién al confirmar el débito.
         try {
-          await registrarChequeDeOperacion({
+          const base = {
             schemaRaw: schema, empresaId, sucursalId: exigirSucursal(ctx.auth.sucursal_id),
             usuarioNombre: ctx.auth.user?.email ?? null,
-            tipo: "emitido", numero: chequeNumero, monto: items.reduce((s, i) => s + i.total, 0),
-            fechaPrevista: /^\d{4}-\d{2}-\d{2}$/.test(chequeFechaRaw) ? chequeFechaRaw : fechaFactura,
-            cuentaId, origen: "compra", origenId: out.numero_control,
+            tipo: "emitido" as const, cuentaId, origen: "compra" as const, origenId: out.numero_control,
             referencia: header.numero_factura_proveedor,
             observaciones: `Compra ${out.numero_control} — ${header.proveedor_nombre}`.trim(),
-          });
+          };
+          if (chequesLista.length > 0) {
+            for (const c of chequesLista) {
+              await registrarChequeDeOperacion({ ...base, numero: c.numero, banco: c.banco, monto: c.monto, fechaPrevista: c.fecha, varios: true });
+            }
+          } else {
+            await registrarChequeDeOperacion({
+              ...base, numero: chequeNumero, monto: totalCompra,
+              fechaPrevista: /^\d{4}-\d{2}-\d{2}$/.test(chequeFechaRaw) ? chequeFechaRaw : fechaFactura,
+            });
+          }
         } catch (e) {
           console.error("[/api/compras POST] compra guardada pero no se creó el cheque pendiente:", out.numero_control, e instanceof Error ? e.message : e);
         }

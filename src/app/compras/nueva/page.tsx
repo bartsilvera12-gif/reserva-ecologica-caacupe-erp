@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import MontoInput from "@/components/ui/MontoInput";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import CuentaSelect, { useCuentasActivas } from "@/components/cuentas/CuentaSelect";
+import { ChequesEmitidosEditor, chequeVacio, sumaCheques, validarCheques, chequesParaEnviar, type ChequeFormRow } from "@/components/cheques/ChequesEmitidosEditor";
 import { saveCompraMulti, uploadComprobante, type CompraItemPayload } from "@/lib/compras/storage";
 import { getProveedores, proveedorExiste, createProveedor } from "@/lib/proveedores/storage";
 import { getProductos, productoExiste, saveProducto } from "@/lib/inventario/storage";
@@ -110,6 +111,7 @@ export default function NuevaCompraPage() {
     cheque_fecha: "",
     cuenta_id: "",
   });
+  const [cheques, setCheques] = useState<ChequeFormRow[]>([chequeVacio()]);
   const { cuentas: cuentasPago } = useCuentasActivas();
 
   // Líneas ya agregadas
@@ -261,6 +263,13 @@ export default function NuevaCompraPage() {
 
     const proveedor = proveedores.find((p) => String(p.id) === cab.proveedor_id);
     if (!proveedor) return setErrorSubmit("Proveedor no encontrado. Recargá e intentá de nuevo.");
+    const conCheques = cab.metodo_pago === "cheque" && cab.tipo_pago === "contado";
+    if (conCheques) {
+      const e = validarCheques(cheques);
+      if (e) return setErrorSubmit(e);
+      if (sumaCheques(cheques) !== Math.round(totales.total))
+        return setErrorSubmit(`La suma de los cheques (${sumaCheques(cheques).toLocaleString("es-PY")}) debe coincidir con el total de la compra (${Math.round(totales.total).toLocaleString("es-PY")}).`);
+    }
 
     const items: CompraItemPayload[] = lineas.map((l) => ({
       producto_id: l.producto_id,
@@ -298,8 +307,8 @@ export default function NuevaCompraPage() {
           numero_factura_proveedor: cab.numero_factura_proveedor.trim() || null,
           fecha_factura: cab.fecha_factura || null,
           metodo_pago: cab.metodo_pago || null,
-          cheque_numero: cab.metodo_pago === "cheque" ? (cab.cheque_numero.trim() || null) : null,
-          cheque_fecha: cab.metodo_pago === "cheque" ? (cab.cheque_fecha || null) : null,
+          cheque_numero: conCheques ? (cheques.map((c) => c.numero.trim()).join(" / ") || null) : null,
+          cheques: conCheques ? chequesParaEnviar(cheques) : undefined,
           cuenta_id: cab.tipo_pago === "contado" ? cab.cuenta_id || null : null,
           comprobante_storage_path: comprobante?.comprobante_storage_path ?? null,
           comprobante_nombre: comprobante?.comprobante_nombre ?? null,
@@ -559,31 +568,11 @@ export default function NuevaCompraPage() {
                   className={inputClass}
                 />
               )}
-              {cab.metodo_pago === "cheque" && (
-                <div>
-                  <label className={labelClass}>Nº de cheque</label>
-                  <input
-                    type="text"
-                    value={cab.cheque_numero}
-                    onChange={(e) => setCab((p) => ({ ...p, cheque_numero: e.target.value }))}
-                    placeholder="Ej: 0001234"
-                    className={inputClass}
-                    maxLength={50}
-                  />
-                  <p className="mt-1 text-[11px] text-slate-500">Numeración del cheque.</p>
-                </div>
+              {cab.metodo_pago === "cheque" && cab.tipo_pago === "contado" && (
+                <ChequesEmitidosEditor rows={cheques} onChange={setCheques} totalEsperado={totales.total} />
               )}
-              {cab.metodo_pago === "cheque" && (
-                <div>
-                  <label className={labelClass}>Fecha de débito del cheque</label>
-                  <input
-                    type="date"
-                    value={cab.cheque_fecha}
-                    onChange={(e) => setCab((p) => ({ ...p, cheque_fecha: e.target.value }))}
-                    className={inputClass}
-                  />
-                  <p className="mt-1 text-[11px] text-slate-500">Queda pendiente en Control de cheques hasta confirmar el débito.</p>
-                </div>
+              {cab.metodo_pago === "cheque" && cab.tipo_pago === "credito" && (
+                <p className="text-[11px] text-slate-500 sm:col-span-2">Compra a crédito: los cheques se cargan al registrar el pago en Cuentas por pagar.</p>
               )}
               <div>
                 <label className={labelClass}>Moneda</label>

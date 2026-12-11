@@ -153,6 +153,29 @@ export async function crearCheque(p: {
   return { id: String(rows[0].id) };
 }
 
+export type ChequeEmitidoInput = { numero: string; banco: string | null; monto: number; fecha: string };
+
+/** Valida la lista de cheques que manda el formulario (varios cheques en un mismo pago). Devuelve error en texto simple. */
+export function parsearChequesEmitidos(raw: unknown): { cheques: ChequeEmitidoInput[] } | { error: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { cheques: [] };
+  const out: ChequeEmitidoInput[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const r = (raw[i] ?? {}) as Record<string, unknown>;
+    const n = i + 1;
+    const numero = String(r.numero ?? "").trim().slice(0, 50);
+    const banco = String(r.banco ?? "").trim().slice(0, 80) || null;
+    const monto = Math.round(num(r.monto));
+    const fecha = String(r.fecha ?? "").trim();
+    if (!numero) return { error: `Cheque ${n}: ingresá el número.` };
+    if (!(monto > 0)) return { error: `Cheque ${n}: el importe debe ser mayor a 0.` };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { error: `Cheque ${n}: ingresá la fecha de débito.` };
+    out.push({ numero, banco, monto, fecha });
+  }
+  const nums = new Set(out.map((c) => c.numero.toLowerCase()));
+  if (nums.size !== out.length) return { error: "Hay dos cheques con el mismo número." };
+  return { cheques: out };
+}
+
 /**
  * Crea (si no existe) el cheque pendiente de una operación del ERP (compra, pago a proveedor, cobro).
  * NO toca el saldo: el movimiento recién se genera al confirmarlo. Idempotente por (origen, origen_id) y
@@ -173,13 +196,16 @@ export async function registrarChequeDeOperacion(p: {
   origenId: string;
   referencia?: string | null;
   observaciones?: string | null;
+  /** true = la operación lleva varios cheques: se evita el duplicado por (origen, origen_id, número) en vez de solo por origen. */
+  varios?: boolean;
 }): Promise<{ accion: "creado" | "existente" }> {
   const schema = assertAllowedChatDataSchema(p.schemaRaw);
   const tK = quoteSchemaTable(schema, "cheques");
   const tC = quoteSchemaTable(schema, "cuentas_financieras");
   const { rows: ya } = await pool().query(
-    `SELECT 1 FROM ${tK} WHERE empresa_id=$1::uuid AND origen=$2 AND origen_id=$3 AND tipo=$4 AND estado<>'anulado' LIMIT 1`,
-    [p.empresaId, p.origen, p.origenId, p.tipo]
+    `SELECT 1 FROM ${tK} WHERE empresa_id=$1::uuid AND origen=$2 AND origen_id=$3 AND tipo=$4 AND estado<>'anulado'
+        AND ($5::text IS NULL OR numero=$5::text) LIMIT 1`,
+    [p.empresaId, p.origen, p.origenId, p.tipo, p.varios ? (p.numero ?? "").trim() : null]
   );
   if (ya[0]) return { accion: "existente" };
   const { rows: cu } = await pool().query(`SELECT nombre FROM ${tC} WHERE id=$1::uuid AND empresa_id=$2::uuid`, [p.cuentaId, p.empresaId]);

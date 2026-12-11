@@ -4,6 +4,7 @@ import { successResponse, errorResponse } from "@/lib/api/response";
 import { API_ERRORS } from "@/lib/api/errors";
 import { fetchDataSchemaForEmpresaId } from "@/lib/supabase/empresa-data-schema";
 import { anularMovimientosOrigen } from "@/lib/cuentas/server/cuentas-pg";
+import { listarCheques, resolverCheque } from "@/lib/cuentas/server/cheques-pg";
 
 /**
  * POST /api/compras/[numero_control]/anular
@@ -196,6 +197,17 @@ export async function POST(
         await anularMovimientosOrigen(schemaCuentas, empresaId, "compra", numero, `Compra ${numero} anulada`);
       } catch (e) {
         console.error("[anular compra] no se pudo revertir el movimiento de cuenta:", e instanceof Error ? e.message : e);
+      }
+
+      // 3c) Los cheques emitidos de esta compra que siguen pendientes se anulan (no deben quedar por debitar).
+      try {
+        const schemaCh = await fetchDataSchemaForEmpresaId(empresaId);
+        const pend = await listarCheques(schemaCh, empresaId, { estado: "pendiente", tipo: "emitido" });
+        for (const ch of pend.filter((c) => c.origen === "compra" && c.origen_id === numero)) {
+          await resolverCheque({ schemaRaw: schemaCh, empresaId, chequeId: ch.id, accion: "anular", motivo: `Compra ${numero} anulada`, usuarioNombre: null });
+        }
+      } catch (e) {
+        console.error("[anular compra] no se pudieron anular los cheques pendientes:", e instanceof Error ? e.message : e);
       }
 
       // 4) Propagar la anulación a la cuenta por pagar (compras a crédito): la deuda
