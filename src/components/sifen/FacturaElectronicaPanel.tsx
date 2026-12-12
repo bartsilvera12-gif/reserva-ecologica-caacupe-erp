@@ -1133,7 +1133,7 @@ export function FacturaElectronicaPanel({
                     {action === "consulta-lote" ? "Consultando…" : "Consultar lote"}
                   </button>
                 ) : null}
-                {["firmado", "enviado", "en_proceso"].includes(stStr) ? (
+                {["firmado", "error_envio", "enviado", "en_proceso"].includes(stStr) ? (
                   <a
                     href={`/api/facturas/${facturaId}/sifen/kude`}
                     target="_blank"

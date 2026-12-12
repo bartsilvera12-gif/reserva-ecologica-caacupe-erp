@@ -16,6 +16,14 @@
  */
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // Reenvío solo de las facturas que la SET no recibió y consulta de las
+  // enviadas sin job (ver lib/sifen/envio-diario.ts). Independiente del worker.
+  try {
+    const { iniciarEnvioDiarioSifen } = await import("@/lib/sifen/envio-diario");
+    iniciarEnvioDiarioSifen();
+  } catch (e) {
+    console.error("[instrumentation] reenvío SIFEN no arrancó:", e);
+  }
   if (process.env.SIFEN_WORKER_DISABLED === "1") {
     console.log("[sifen-worker] deshabilitado por SIFEN_WORKER_DISABLED=1");
     return;
