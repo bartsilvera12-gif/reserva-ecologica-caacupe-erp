@@ -92,6 +92,15 @@ export default function ReportesPage() {
         </li>
         <li>
           <ReportCard
+            title="Retenciones de IVA recibidas"
+            subtitle="Retenciones por cliente y período"
+            icon={Calculator}
+            description="Retenciones de IVA que los clientes descontaron al pagar, con N° de comprobante, recibo y total retenido."
+            href="/reportes/retenciones-iva"
+          />
+        </li>
+        <li>
+          <ReportCard
             title="Saldos de bancos y caja chica"
             subtitle="Cuánto dinero hay disponible"
             icon={Landmark}
