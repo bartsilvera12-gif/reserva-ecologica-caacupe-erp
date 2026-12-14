@@ -464,10 +464,6 @@ export function CobrarMultipleModal({
       return;
     }
     if (conRetencion) {
-      if (!retNumero.trim()) {
-        setError("Ingresá el N° del comprobante de retención.");
-        return;
-      }
       if (!retFecha) {
         setError("Ingresá la fecha del comprobante de retención.");
         return;
@@ -832,7 +828,7 @@ export function CobrarMultipleModal({
               {conRetencion && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">N° comprobante de retención *</label>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">N° comprobante de retención (opcional)</label>
                     <input
                       value={retNumero}
                       onChange={(e) => setRetNumero(e.target.value)}

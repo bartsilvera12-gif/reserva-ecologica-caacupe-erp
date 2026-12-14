@@ -138,9 +138,7 @@ export async function cobrarConRecibo(
   const ret = p.retencion_iva && round2(p.retencion_iva.monto) > 0 ? p.retencion_iva : null;
   let retRestante = 0;
   if (ret) {
-    if (!ret.numero_comprobante?.trim()) {
-      throw new CobroReciboError(400, "Ingresá el número del comprobante de retención.");
-    }
+    // El N° de comprobante es opcional (se guarda vacío si no se carga).
     if (!/^\d{4}-\d{2}-\d{2}/.test(ret.fecha ?? "")) {
       throw new CobroReciboError(400, "Ingresá la fecha del comprobante de retención.");
     }
