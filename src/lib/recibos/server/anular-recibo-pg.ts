@@ -159,6 +159,39 @@ export async function anularRecibo(p: AnularReciboInput): Promise<AnularReciboRe
       );
     }
 
+    // 3a) Revertir retenciones de IVA del recibo: devolver el saldo a cada factura.
+    const tRet = quoteSchemaTable(schema, "recibos_retenciones_iva");
+    const retQ = await client.query<{ id: string; cuenta_por_cobrar_id: string; monto: string }>(
+      `SELECT id, cuenta_por_cobrar_id, monto FROM ${tRet}
+        WHERE recibo_id = $1::uuid AND empresa_id = $2::uuid AND anulado = false
+        FOR UPDATE`,
+      [p.reciboId, p.empresaId]
+    );
+    for (const rt of retQ.rows) {
+      const imp = round2(num(rt.monto));
+      const cxq = await client.query<{ id: string; total: string; saldo: string }>(
+        `SELECT id, total, saldo FROM ${tCxc}
+          WHERE id = $1::uuid AND empresa_id = $2::uuid FOR UPDATE`,
+        [rt.cuenta_por_cobrar_id, p.empresaId]
+      );
+      const cxc = cxq.rows[0];
+      if (cxc) {
+        const total = round2(num(cxc.total));
+        const saldoNuevo = round2(Math.min(total, num(cxc.saldo) + imp));
+        const estadoNuevo =
+          saldoNuevo >= total - 0.001 ? "pendiente" :
+          saldoNuevo > 0.001          ? "parcial"   : "pagado";
+        await client.query(
+          `UPDATE ${tCxc} SET saldo = $1::numeric, estado = $2, updated_at = now() WHERE id = $3::uuid`,
+          [saldoNuevo, estadoNuevo, cxc.id]
+        );
+      }
+      await client.query(
+        `UPDATE ${tRet} SET anulado = true, anulado_at = now(), anulado_motivo = $1 WHERE id = $2::uuid`,
+        [motivo, rt.id]
+      );
+    }
+
     // 3b) Revertir aplicaciones NC vinculadas a este recibo:
     //     - Devolver el importe a nota_credito.saldo_disponible.
     //     - Devolver el importe a la CxC destino (revirtiendo el descuento).

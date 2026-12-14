@@ -111,7 +111,19 @@ export async function POST(request: NextRequest) {
     // Cobros por transferencia / tarjeta / cheque: hay que elegir la cuenta donde se acredita.
     const cuentaId = typeof body.cuenta_id === "string" && body.cuenta_id.trim() ? body.cuenta_id.trim() : null;
     const metodoBody = typeof body.metodo_pago === "string" ? body.metodo_pago : "efectivo";
-    if (metodoBody !== "efectivo" && aplicaciones.length > 0) {
+    const rr = (body.retencion_iva ?? null) as Record<string, unknown> | null;
+    const retencion_iva =
+      rr && Number(rr.monto) > 0
+        ? {
+            numero_comprobante: typeof rr.numero_comprobante === "string" ? rr.numero_comprobante : "",
+            fecha: typeof rr.fecha === "string" ? rr.fecha : "",
+            monto: Number(rr.monto) || 0,
+            porcentaje: rr.porcentaje != null && Number(rr.porcentaje) > 0 ? Number(rr.porcentaje) : null,
+          }
+        : null;
+    const efectivoNeto =
+      aplicaciones.reduce((s, a) => s + a.importe, 0) - (retencion_iva?.monto ?? 0);
+    if (metodoBody !== "efectivo" && aplicaciones.length > 0 && efectivoNeto > 0.001) {
       await exigirCuentaSiCorresponde(schema, ctx.auth.empresa_id, cuentaId, "donde se acredita el cobro");
     }
     const out = await cobrarConRecibo({
@@ -122,6 +134,7 @@ export async function POST(request: NextRequest) {
       clienteId,
       aplicaciones,
       nc_aplicaciones,
+      retencion_iva,
       metodo_pago: typeof body.metodo_pago === "string" ? body.metodo_pago : null,
       entidad_bancaria_id: typeof body.entidad_bancaria_id === "string" ? body.entidad_bancaria_id : null,
       referencia: typeof body.referencia === "string" ? body.referencia : null,

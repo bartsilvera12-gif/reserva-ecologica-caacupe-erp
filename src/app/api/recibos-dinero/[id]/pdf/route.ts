@@ -129,11 +129,12 @@ export async function GET(request: NextRequest, ctxParams: { params: Promise<{ i
   // permite conciliar contra su cuenta corriente).
   const itq = await ctx.supabase
     .from("recibos_dinero_items")
-    .select("numero_documento, fecha_vencimiento, importe_aplicado")
+    .select("numero_documento, fecha_vencimiento, importe_aplicado, cuenta_por_cobrar_id")
     .eq("empresa_id", ctx.auth.empresa_id)
     .eq("recibo_id", id)
     .order("created_at", { ascending: true });
   const detalle = ((itq.data ?? []) as Array<{
+    cuenta_por_cobrar_id?: string | null;
     numero_documento?: string | null;
     fecha_vencimiento?: string | null;
     importe_aplicado?: unknown;
@@ -174,6 +175,33 @@ export async function GET(request: NextRequest, ctxParams: { params: Promise<{ i
         importe_aplicado: r.monto,
       });
     }
+  }
+
+  // Retención de IVA del recibo (si hay): se suma al bruto de cada factura para que
+  // "facturas − NC = recibido (transferencia/cheque) + retención".
+  let retTotal = 0;
+  let retComprobante = "";
+  let retFecha = "";
+  try {
+    const pr = getChatPostgresPool();
+    if (pr && schemaForClienteLookup) {
+      const tRet = quoteSchemaTable(schemaForClienteLookup, "recibos_retenciones_iva");
+      const { rows: rets } = await pr.query<{ cuenta_por_cobrar_id: string; monto: string; numero_comprobante: string; fecha_retencion: string }>(
+        `SELECT cuenta_por_cobrar_id, monto, numero_comprobante, fecha_retencion::text AS fecha_retencion
+           FROM ${tRet} WHERE recibo_id = $1::uuid AND empresa_id = $2::uuid AND anulado = false`,
+        [id, ctx.auth.empresa_id]
+      );
+      for (const rt of rets) {
+        const m = Number(rt.monto) || 0;
+        retTotal += m;
+        retComprobante = rt.numero_comprobante;
+        retFecha = rt.fecha_retencion;
+        const it = detalle.find((d) => d.cuenta_por_cobrar_id === rt.cuenta_por_cobrar_id);
+        if (it) it.importe_aplicado = (Number(it.importe_aplicado) || 0) + m;
+      }
+    }
+  } catch (e) {
+    console.warn("[recibos-pdf] no se pudo cargar la retención", { error: e instanceof Error ? e.message : String(e) });
   }
 
   const moneda = String(r.moneda ?? "PYG");
@@ -533,13 +561,17 @@ export async function GET(request: NextRequest, ctxParams: { params: Promise<{ i
           </tr>`).join("")}
         </tbody>
       </table>
-      <div class="totalfila"><div class="caja"><span class="l">Total</span><span class="v">${fmtMonto(r.monto, moneda)}</span></div></div>
+      <div class="totalfila"><div class="caja"><span class="l">Total</span><span class="v">${fmtMonto((Number(r.monto) || 0) + retTotal, moneda)}</span></div></div>
+      ${retTotal > 0 ? `<div style="margin-top:8px;text-align:right;font-size:11px;color:#374151;line-height:1.7">
+        Recibido por ${esc(String(metodo).toLowerCase())}: <b>${fmtMonto(r.monto, moneda)}</b><br>
+        Retención IVA (comprobante N° ${esc(retComprobante)}, ${esc(fmtFecha(retFecha))}): <b>${fmtMonto(retTotal, moneda)}</b>
+      </div>` : ""}
 
       <!-- Monto ABAJO: cifra y letras juntas, cerrando el comprobante. -->
       <div class="montofinal">
         <div class="letras">
           <span class="et">La cantidad de guaran&iacute;es</span>
-          <span class="txt">${esc(montoEnLetras(Number(r.monto) || 0, moneda))}</span>
+          <span class="txt">${esc(montoEnLetras((Number(r.monto) || 0) + retTotal, moneda))}</span>
         </div>
       </div>
 

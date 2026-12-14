@@ -133,6 +133,13 @@ export function CobrarMultipleModal({
    *  real (fiscalmente / contablemente lo que corresponde), no la de carga. */
   const [fechaPago, setFechaPago] = useState<string>(() => new Date().toISOString().slice(0, 10));
 
+  // Retención de IVA (cliente agente de retención).
+  const [conRetencion, setConRetencion] = useState(false);
+  const [retNumero, setRetNumero] = useState("");
+  const [retFecha, setRetFecha] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [retMontoTxt, setRetMontoTxt] = useState("");
+  const [retPorc, setRetPorc] = useState("");
+
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -149,6 +156,11 @@ export function CobrarMultipleModal({
     setObservaciones("");
     setChequeNumero("");
     setChequeFechaCobro("");
+    setConRetencion(false);
+    setRetNumero("");
+    setRetMontoTxt("");
+    setRetPorc("");
+    setRetFecha(new Date().toISOString().slice(0, 10));
     setFechaPago(new Date().toISOString().slice(0, 10));
     setCuentas([]);
     setSel({});
@@ -288,7 +300,9 @@ export function CobrarMultipleModal({
   // El efectivo a cobrar es la suma de los importes (que ya representan el
   // efectivo real por factura). La NC se aplica aparte al saldo de la factura y
   // NO se vuelve a restar del efectivo.
-  const totalCobrar = totalFacturas;
+  // Retención de IVA: parte del total que NO entra como dinero (ni al banco).
+  const retMonto = conRetencion ? round2(Number(retMontoTxt) || 0) : 0;
+  const totalCobrar = Math.max(0, round2(totalFacturas - retMonto));
 
   const cantidadFacturas = useMemo(
     () => cuentas.reduce((n, c) => (sel[c.id]?.checked ? n + 1 : n), 0),
@@ -449,7 +463,25 @@ export function CobrarMultipleModal({
       setError("Ingresá la fecha de cobro del cheque.");
       return;
     }
-    if (metodo !== "efectivo" && aplicaciones.length > 0 && cuentasBanco.length > 0 && !cuentaCobroId) {
+    if (conRetencion) {
+      if (!retNumero.trim()) {
+        setError("Ingresá el N° del comprobante de retención.");
+        return;
+      }
+      if (!retFecha) {
+        setError("Ingresá la fecha del comprobante de retención.");
+        return;
+      }
+      if (!(retMonto > 0)) {
+        setError("Ingresá el monto de la retención de IVA.");
+        return;
+      }
+      if (retMonto > totalFacturas + 0.001) {
+        setError("La retención no puede superar el total de las facturas a cobrar.");
+        return;
+      }
+    }
+    if (metodo !== "efectivo" && aplicaciones.length > 0 && totalCobrar > 0 && cuentasBanco.length > 0 && !cuentaCobroId) {
       setError("Elegí la cuenta (banco o caja chica) donde se acredita el cobro.");
       return;
     }
@@ -470,6 +502,14 @@ export function CobrarMultipleModal({
           cliente_id: clienteSel.id,
           aplicaciones,
           nc_aplicaciones,
+          retencion_iva: conRetencion && retMonto > 0
+            ? {
+                numero_comprobante: retNumero.trim(),
+                fecha: retFecha,
+                monto: retMonto,
+                porcentaje: Number(retPorc) > 0 ? Number(retPorc) : null,
+              }
+            : null,
           metodo_pago: metodo,
           entidad_bancaria_id: pideBanco ? (entidadId || null) : null,
           referencia: referencia.trim() || null,
@@ -778,11 +818,94 @@ export function CobrarMultipleModal({
             </div>
           )}
 
-          {/* Total efectivo a cobrar (suma de importes; la NC se aplica aparte) */}
+          {/* Retención de IVA */}
+          {clienteSel && cuentas.length > 0 && (
+            <div className="rounded-md border border-indigo-200 bg-indigo-50/40 px-4 py-3 space-y-3">
+              <label className="flex items-center gap-2 text-sm font-medium text-indigo-900">
+                <input
+                  type="checkbox"
+                  checked={conRetencion}
+                  onChange={(e) => setConRetencion(e.target.checked)}
+                />
+                Retención IVA
+              </label>
+              {conRetencion && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">N° comprobante de retención *</label>
+                    <input
+                      value={retNumero}
+                      onChange={(e) => setRetNumero(e.target.value)}
+                      placeholder="Ej. 001-001-0000123"
+                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Fecha de la retención *</label>
+                    <input
+                      type="date"
+                      value={retFecha}
+                      onChange={(e) => setRetFecha(e.target.value)}
+                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Monto retenido (Gs.) *</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={fmtMiles(retMontoTxt)}
+                      onChange={(e) => setRetMontoTxt(stripMiles(e.target.value))}
+                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-right font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">% sobre el IVA (opcional)</label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={retPorc}
+                      onChange={(e) => {
+                        const v = e.target.value.replace(/[^\d.]/g, "");
+                        setRetPorc(v);
+                        // IVA incluido en las facturas (10%) = total / 11.
+                        const pct = Number(v);
+                        if (pct > 0) setRetMontoTxt(String(Math.round((totalFacturas / 11) * (pct / 100))));
+                      }}
+                      placeholder="Ej. 30 o 100"
+                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+                    />
+                    <p className="mt-1 text-[10px] text-slate-400">Calcula el monto sobre el IVA 10% de las facturas; podés corregirlo.</p>
+                  </div>
+                </div>
+              )}
+              <p className="text-[10px] text-slate-500">
+                La retención salda la factura pero no entra al banco: solo se acredita lo cobrado por transferencia o cheque.
+              </p>
+            </div>
+          )}
+
+          {/* Resumen: total facturas − NC = cobrado + retención */}
           {clienteSel && cuentas.length > 0 && (totalNc > 0 || cantidadFacturas > 0) && (
-            <div className="flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50/60 px-4 py-3">
-              <span className="text-xs uppercase tracking-wide font-semibold text-emerald-800">Total efectivo a cobrar</span>
-              <span className="text-xl font-bold tabular-nums text-emerald-800">{fmtGs(totalCobrar)}</span>
+            <div className="rounded-md border border-emerald-200 bg-emerald-50/60 px-4 py-3 space-y-1">
+              {retMonto > 0 && (
+                <>
+                  <div className="flex items-center justify-between text-xs text-emerald-900">
+                    <span>Total del recibo (facturas − NC)</span>
+                    <span className="tabular-nums">{fmtGs(totalFacturas)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-emerald-900">
+                    <span>Retención IVA</span>
+                    <span className="tabular-nums">−{fmtGs(retMonto)}</span>
+                  </div>
+                </>
+              )}
+              <div className="flex items-center justify-between">
+                <span className="text-xs uppercase tracking-wide font-semibold text-emerald-800">
+                  {retMonto > 0 ? `Neto a cobrar (${METODO_LABEL[metodo]})` : "Total efectivo a cobrar"}
+                </span>
+                <span className="text-xl font-bold tabular-nums text-emerald-800">{fmtGs(totalCobrar)}</span>
+              </div>
             </div>
           )}
 
@@ -911,7 +1034,7 @@ export function CobrarMultipleModal({
           <button
             type="button"
             onClick={confirmar}
-            disabled={guardando || !clienteSel || (totalCobrar <= 0 && totalNc <= 0)}
+            disabled={guardando || !clienteSel || (totalFacturas <= 0 && totalNc <= 0)}
             className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#4FAEB2] px-5 py-2 text-sm font-medium text-white hover:bg-[#3F8E91] disabled:opacity-50"
           >
             {guardando ? (

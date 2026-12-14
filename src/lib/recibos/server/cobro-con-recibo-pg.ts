@@ -79,6 +79,17 @@ export type CobrarConReciboInput = {
   cheque_fecha_cobro?: string | null;
   /** Cuenta (banco / caja chica) donde se acredita el cobro (métodos que no son efectivo). */
   cuentaId?: string | null;
+  /**
+   * Retención de IVA que el cliente (agente de retención) descontó al pagar.
+   * Salda las facturas como parte del cobro pero NO entra al banco: solo la
+   * transferencia / cheque (importe − retención) genera movimiento de cuenta.
+   */
+  retencion_iva?: {
+    numero_comprobante: string;
+    fecha: string;
+    monto: number;
+    porcentaje?: number | null;
+  } | null;
   usuarioId: string | null;
   usuarioNombre: string | null;
 };
@@ -123,6 +134,24 @@ export async function cobrarConRecibo(
     throw new CobroReciboError(400, "Indicá al menos una factura con importe, o aplicá una nota de crédito.");
   }
 
+  // Retención de IVA (opcional): validación de forma.
+  const ret = p.retencion_iva && round2(p.retencion_iva.monto) > 0 ? p.retencion_iva : null;
+  let retRestante = 0;
+  if (ret) {
+    if (!ret.numero_comprobante?.trim()) {
+      throw new CobroReciboError(400, "Ingresá el número del comprobante de retención.");
+    }
+    if (!/^\d{4}-\d{2}-\d{2}/.test(ret.fecha ?? "")) {
+      throw new CobroReciboError(400, "Ingresá la fecha del comprobante de retención.");
+    }
+    const sumaImportes = aplic.reduce((s, a) => round2(s + round2(a.importe)), 0);
+    if (round2(ret.monto) > sumaImportes + 0.001) {
+      throw new CobroReciboError(400, "La retención no puede superar el importe de las facturas a cobrar.");
+    }
+    retRestante = round2(ret.monto);
+  }
+  const retAsignadas: Array<{ cxcId: string; monto: number }> = [];
+
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
@@ -148,7 +177,7 @@ export async function cobrarConRecibo(
 
     let total = 0;
     const items: Array<{
-      cxcId: string; cobroId: string; facturaId: string | null;
+      cxcId: string; cobroId: string | null; facturaId: string | null;
       numeroDoc: string | null; venc: string | null; importe: number;
     }> = [];
 
@@ -185,24 +214,33 @@ export async function cobrarConRecibo(
         );
       }
 
-      // 1) Cobro de esta cuenta.
-      const { rows: cobRows } = await client.query<{ id: string }>(
-        `INSERT INTO ${tCob}
-           (empresa_id, sucursal_id, cliente_id, cuenta_por_cobrar_id, venta_id, fecha_pago, monto,
-            metodo_pago, entidad_bancaria_id, referencia, observaciones, usuario_id, usuario_nombre,
-            cheque_numero, cheque_fecha_cobro, cuenta_id)
-         VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::timestamptz,$7::numeric,
-                 $8,$9::uuid,$10,$11,$12::uuid,$13,$14,$15::date,$16::uuid)
-         RETURNING id`,
-        [
-          p.empresaId, p.sucursalId, p.clienteId, cxc.id, cxc.venta_id, fechaPago, importe,
-          metodo, p.entidad_bancaria_id || null, p.referencia?.trim() || null,
-          p.observaciones?.trim() || null, p.usuarioId, p.usuarioNombre,
-          chequeNumero, chequeFechaCobro,
-          metodo !== "efectivo" ? p.cuentaId || null : null,
-        ]
-      );
-      const cobroId = cobRows[0]!.id;
+      // Parte del importe que se salda con la retención de IVA (no es plata recibida).
+      const retDeEsta = round2(Math.min(retRestante, importe));
+      retRestante = round2(retRestante - retDeEsta);
+      if (retDeEsta > 0) retAsignadas.push({ cxcId: cxc.id, monto: retDeEsta });
+      const cash = round2(importe - retDeEsta);
+
+      // 1) Cobro de esta cuenta (solo por lo efectivamente recibido).
+      let cobroId: string | null = null;
+      if (cash > 0) {
+        const { rows: cobRows } = await client.query<{ id: string }>(
+          `INSERT INTO ${tCob}
+             (empresa_id, sucursal_id, cliente_id, cuenta_por_cobrar_id, venta_id, fecha_pago, monto,
+              metodo_pago, entidad_bancaria_id, referencia, observaciones, usuario_id, usuario_nombre,
+              cheque_numero, cheque_fecha_cobro, cuenta_id)
+           VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::timestamptz,$7::numeric,
+                   $8,$9::uuid,$10,$11,$12::uuid,$13,$14,$15::date,$16::uuid)
+           RETURNING id`,
+          [
+            p.empresaId, p.sucursalId, p.clienteId, cxc.id, cxc.venta_id, fechaPago, cash,
+            metodo, p.entidad_bancaria_id || null, p.referencia?.trim() || null,
+            p.observaciones?.trim() || null, p.usuarioId, p.usuarioNombre,
+            chequeNumero, chequeFechaCobro,
+            metodo !== "efectivo" ? p.cuentaId || null : null,
+          ]
+        );
+        cobroId = cobRows[0]!.id;
+      }
 
       // 2) Saldo y estado (misma regla que el cobro de una sola cuenta).
       const saldoNuevo = round2(saldoActual - importe);
@@ -234,10 +272,11 @@ export async function cobrarConRecibo(
       // dos tablas modelan cosas distintas y se sincronizan por otro flujo
       // (proximo: aplicacion explicita de NC al cobro).
 
-      total = round2(total + importe);
+      total = round2(total + cash);
+      // importe del item = lo recibido en dinero (la retención va en su propia tabla).
       items.push({
         cxcId: cxc.id, cobroId, facturaId, numeroDoc,
-        venc: cxc.fecha_vencimiento, importe,
+        venc: cxc.fecha_vencimiento, importe: cash,
       });
     }
 
@@ -408,7 +447,7 @@ export async function cobrarConRecibo(
         fechaPago, totalNeto, metodo, p.entidad_bancaria_id || null, p.referencia?.trim() || null,
         items.length === 0
           ? `Aplicación de ${ncAppsProcesadas.length} nota${ncAppsProcesadas.length === 1 ? "" : "s"} de crédito`
-          : `Cobro de ${items.length} ${items.length === 1 ? "documento" : "documentos"}${ncAppsProcesadas.length > 0 ? ` con ${ncAppsProcesadas.length} NC aplicada${ncAppsProcesadas.length === 1 ? "" : "s"}` : ""}`,
+          : `Cobro de ${items.length} ${items.length === 1 ? "documento" : "documentos"}${ncAppsProcesadas.length > 0 ? ` con ${ncAppsProcesadas.length} NC aplicada${ncAppsProcesadas.length === 1 ? "" : "s"}` : ""}${ret ? ` y retención IVA ${ret.numero_comprobante.trim()}` : ""}`,
         p.observaciones?.trim() || null, p.usuarioId, p.usuarioNombre,
         chequeNumero, chequeFechaCobro,
       ]
@@ -423,6 +462,25 @@ export async function cobrarConRecibo(
          VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7::date,$8::numeric)`,
         [reciboId, p.empresaId, it.cxcId, it.cobroId, it.facturaId, it.numeroDoc, it.venc, it.importe]
       );
+    }
+
+    // Retención de IVA: una fila por factura a la que se asignó (sin movimiento bancario).
+    if (ret) {
+      const tRet = quoteSchemaTable(schema, "recibos_retenciones_iva");
+      for (const ra of retAsignadas) {
+        await client.query(
+          `INSERT INTO ${tRet}
+             (empresa_id, sucursal_id, recibo_id, cliente_id, cuenta_por_cobrar_id,
+              numero_comprobante, fecha_retencion, monto, porcentaje, usuario_nombre)
+           VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7::date,$8::numeric,$9::numeric,$10)`,
+          [
+            p.empresaId, p.sucursalId, reciboId, p.clienteId, ra.cxcId,
+            ret.numero_comprobante.trim(), ret.fecha.slice(0, 10), ra.monto,
+            ret.porcentaje != null && Number(ret.porcentaje) > 0 ? Number(ret.porcentaje) : null,
+            p.usuarioNombre,
+          ]
+        );
+      }
     }
 
     // Registro formal de cada aplicacion NC (con vinculo al recibo).
@@ -443,7 +501,7 @@ export async function cobrarConRecibo(
     await client.query("COMMIT");
 
     // Suma a la cuenta elegida (un movimiento por cobro; cheque: desde su fecha de cobro).
-    if (metodo === "cheque" && p.cuentaId && items.length > 0) {
+    if (metodo === "cheque" && p.cuentaId && totalNeto > 0) {
       // Cheque recibido: UN cheque pendiente por el total del recibo; el saldo sube al confirmar la acreditación.
       try {
         await registrarChequeDeOperacion({
@@ -457,6 +515,7 @@ export async function cobrarConRecibo(
       }
     } else if (metodo !== "efectivo" && p.cuentaId) {
       for (const it of items) {
+        if (!it.cobroId || it.importe <= 0) continue;
         try {
           await sincronizarMovimientoOrigen({
             schemaRaw: p.schemaRaw, empresaId: p.empresaId, origen: "cobro", origenId: it.cobroId,
