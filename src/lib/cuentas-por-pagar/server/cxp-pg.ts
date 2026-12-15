@@ -41,10 +41,11 @@ export class CxpError extends Error {
 /** SQL que recomputa saldo + estado desde las columnas de la propia fila. */
 function recomputeSql(tCxp: string): string {
   return `UPDATE ${tCxp} SET
-            saldo = GREATEST(0, monto_original - nc_aplicado - pagado),
+            saldo = CASE WHEN monto_original - nc_aplicado - pagado < 0.5 THEN 0
+                         ELSE monto_original - nc_aplicado - pagado END,
             estado = CASE
               WHEN estado = 'anulada' THEN 'anulada'
-              WHEN GREATEST(0, monto_original - nc_aplicado - pagado) <= 0 THEN 'pagada'
+              WHEN monto_original - nc_aplicado - pagado < 0.5 THEN 'pagada'
               WHEN pagado > 0 OR nc_aplicado > 0 THEN 'parcial'
               ELSE 'pendiente' END,
             updated_at = now()
