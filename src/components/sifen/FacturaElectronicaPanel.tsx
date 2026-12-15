@@ -48,6 +48,22 @@ function envioDiferido(job: SifenJobDTO | null | undefined, estadoSifen: string 
   );
 }
 
+/**
+ * Job diferido "huérfano": el envío nocturno quedó en cola pero el lote ya salió
+ * a la SET por otra vía (estado enviado/en_proceso). Esperar al job no tiene
+ * sentido: el operador tiene que poder consultar el lote ya.
+ */
+function jobDiferidoYaEnviado(job: SifenJobDTO | null | undefined, estadoSifen: string | null): boolean {
+  const st = String(estadoSifen ?? "");
+  return (
+    !!job &&
+    job.estado === "pendiente" &&
+    (st === "enviado" || st === "en_proceso") &&
+    !!job.proximo_reintento_at &&
+    Date.parse(job.proximo_reintento_at) > Date.now()
+  );
+}
+
 function etiquetaProgresoJob(job: SifenJobDTO | null, estadoSifen: string | null): string | null {
   if (job) {
     if (envioDiferido(job, estadoSifen)) return "Firmada · se envía a la SET a la noche";
@@ -989,7 +1005,11 @@ export function FacturaElectronicaPanel({
   const jobActivo =
     resumen?.sifen_job != null &&
     (resumen.sifen_job.estado === "pendiente" || resumen.sifen_job.estado === "procesando");
-  const busy = action !== null || (jobActivo && !envioDiferido(resumen?.sifen_job, estado));
+  const busy =
+    action !== null ||
+    (jobActivo &&
+      !envioDiferido(resumen?.sifen_job, estado) &&
+      !jobDiferidoYaEnviado(resumen?.sifen_job, estado));
 
   const textoRechazoSet = [
     mostrarErrorPersistido ? decodeXmlNumericEntities(fe?.error ?? "") : "",
@@ -1040,6 +1060,7 @@ export function FacturaElectronicaPanel({
               {pollingCortadoPorTimeout &&
               resumen.sifen_job &&
               !envioDiferido(resumen.sifen_job, estado) &&
+              !jobDiferidoYaEnviado(resumen.sifen_job, estado) &&
               (resumen.sifen_job.estado === "pendiente" ||
                 resumen.sifen_job.estado === "procesando") ? (
                 <div className="rounded-lg text-sm px-3 py-2 bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
