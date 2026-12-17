@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mensajePlazoVencidoNc, plazoCancelacionNc } from "@/lib/nota-credito/plazo-cancelacion-nc";
 import { getTenantSupabaseFromAuth } from "@/lib/supabase/tenant-api";
 import { fetchDataSchemaForEmpresaId } from "@/lib/supabase/empresa-data-schema";
 import { successResponse, errorResponse } from "@/lib/api/response";
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest, { params }: RouteCtx) {
 
     const { data: ne, error: errNe } = await supabase
       .from("nota_credito_electronica")
-      .select("id, cdc, estado_sifen")
+      .select("id, cdc, estado_sifen, sifen_aprobado_at")
       .eq("nota_credito_id", id)
       .eq("empresa_id", auth.empresa_id)
       .maybeSingle();
@@ -75,6 +76,12 @@ export async function POST(request: NextRequest, { params }: RouteCtx) {
         errorResponse("La nota de crédito no tiene documento electrónico."),
         { status: 404 }
       );
+    }
+
+    // La SET permite cancelar una NC hasta 7 días después de aprobada; pasado eso la rechaza.
+    const plazoNc = plazoCancelacionNc((ne as { sifen_aprobado_at?: string | null }).sifen_aprobado_at);
+    if (plazoNc.vencido && plazoNc.hasta) {
+      return NextResponse.json(errorResponse(mensajePlazoVencidoNc(plazoNc.hasta)), { status: 409 });
     }
 
     const cdc = String((ne as { cdc?: string | null }).cdc ?? "").trim();

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import CancelarNotaCreditoSet from "@/components/nota-credito/CancelarNotaCreditoSet";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { fetchWithSupabaseSession } from "@/lib/api/fetch-with-supabase-session";
@@ -279,6 +280,14 @@ export default function NotaCreditoDetalleClient() {
           </details>
         </section>
       )}
+
+      <CancelarNotaCreditoSet
+        ncId={String(nc.id)}
+        estadoErp={String(nc.estado_erp ?? "")}
+        estadoSifen={String(ne?.estado_sifen ?? "")}
+        aprobadoAt={ne?.sifen_aprobado_at == null ? null : String(ne.sifen_aprobado_at)}
+        onCancelada={() => void load()}
+      />
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
         <div className="flex items-center justify-between">
